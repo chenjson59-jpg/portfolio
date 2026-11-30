@@ -6,7 +6,7 @@ const navItems = [
   { to: '/', label: '首页', end: true },
   { to: '/project', label: '项目详解' },
   { to: '/about', label: '关于我' },
-  { to: '/contact', label: '简历与联系' },
+  { to: '/contact', label: '联系' },
 ]
 
 function Nav() {
@@ -14,7 +14,9 @@ function Nav() {
     <header className="sticky top-0 z-40 border-b hairline bg-ink/90 backdrop-blur">
       <Container className="flex h-16 items-center justify-between gap-4">
         <NavLink to="/" className="flex items-baseline gap-2">
-          <span className="text-base font-semibold tracking-tight text-paper">{profile.name}</span>
+          <span className="codeface text-base font-semibold tracking-tight text-paper">
+            @{profile.displayHandle}
+          </span>
           <span className="hidden text-xs text-faint sm:inline">作品集</span>
         </NavLink>
         <nav className="flex items-center gap-1 sm:gap-2">
@@ -44,7 +46,7 @@ function Footer() {
       <Container>
         <div className="flex flex-col gap-4 text-sm text-mute sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-col gap-1">
-            <span className="text-paper">{profile.name}</span>
+            <span className="codeface text-paper">@{profile.displayHandle}</span>
             <span className="text-xs text-faint">
               本作品为个人学习与求职 Demo；演示所用招标文件、公司与人员均为代码生成的合成虚构数据。
             </span>
@@ -53,7 +55,14 @@ function Footer() {
             <a className="link-quiet" href={`mailto:${profile.email}`}>
               {profile.email}
             </a>
-            <span className="codeface text-faint">{profile.github}</span>
+            <a
+              className="codeface text-faint link-quiet"
+              href={profile.githubUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              @{profile.githubHandle}
+            </a>
           </div>
         </div>
       </Container>

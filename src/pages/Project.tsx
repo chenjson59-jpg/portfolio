@@ -358,7 +358,7 @@ export default function Project() {
               </table>
             </div>
             <p className="mt-4 text-xs text-faint">
-              上线后将这里的文件名替换为指向 GitHub 对应行的深链；仓库地址见页脚（待填）。
+              仓库地址见页脚 GitHub 链接；上线后可把这里的文件名替换为指向对应行的 GitHub 深链。
             </p>
           </Section>
         </div>

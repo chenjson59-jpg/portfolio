@@ -1,15 +1,17 @@
 // 全站内容数据中心：页面只负责渲染，所有文案与锚点集中在此维护。
-// 带「待填」的字段是个人信息/素材占位，上线前替换。
+// 截图、录屏等素材仍是占位，上线前按 docs/截图录屏拍摄清单.md 补齐。
 
 export const ASSET = import.meta.env.BASE_URL + 'assets/'
 
+// 匿名身份：全站只用 GitHub handle 代称，不出现真名、简历或可识别个人信息。
+// displayHandle 是页面显示的短代称，githubHandle/githubUrl 指向真实账号；邮箱用不含真名的求职邮箱。
 export const profile = {
-  name: '〈待填：姓名〉',
+  displayHandle: 'chenjson',
+  githubHandle: 'chenjson59-jpg',
+  githubUrl: 'https://github.com/chenjson59-jpg/portfolio',
+  email: 'chenjson02507@163.com',
   roles: ['AI 应用 / LLM 工程师', '全栈开发'],
   tagline: '把 LLM 能力装进确定性的工程约束里。',
-  email: '〈待填：邮箱〉',
-  github: '〈待填：GitHub 用户名/仓库地址〉',
-  resume: 'assets/downloads/resume.pdf', // 待放简历 PDF
 }
 
 // 首页 -----------------------------------------------------------------------

@@ -31,10 +31,12 @@ function Hero() {
               查看项目详解
             </button>
             <a
-              href={profile.resume}
+              href={profile.githubUrl}
+              target="_blank"
+              rel="noreferrer"
               className="rounded-md border border-line px-5 py-2.5 text-sm text-paper transition-colors hover:border-seal hover:text-seal"
             >
-              下载 PDF 简历
+              GitHub 仓库
             </a>
           </div>
         </div>

@@ -24,11 +24,13 @@ export default function About() {
         <div className="grid gap-12 lg:grid-cols-[1.4fr_1fr]">
           <div className="space-y-4 text-[15px] leading-relaxed text-mute">
             <p>
-              我是 {profile.name}，求职方向是
+              我是 <span className="codeface text-paper">@{profile.displayHandle}</span>，求职方向是
               {profile.roles.join(' 与 ')}。{profile.tagline}
             </p>
             <p>
-              〈待填：教育背景、经历与项目之外的实践。建议 2–3 段，讲清你如何走到 LLM 应用工程方向，以及在这个独立项目里承担的全部角色：解析、抽取、检索、编写工作流、API 与任务后端、数据库、React/Electron 工作台与离线测试。〉
+              这个独立项目由我一人承担全部环节：PDF 解析与结构化抽取、向量检索与幂等入库、多角色编写工作流、
+              FastAPI 与异步任务后端、数据库、React/Electron 工作台，以及离线 Golden Data 评测与 CI。
+              本站只展示作品与工程判断，不放置真名、简历或其他可识别个人身份的信息。
             </p>
             <p>
               我更关注把不确定的模型能力纳入确定性的工程约束：用 RAG 给生成提供依据，用规则与覆盖漏斗让结果可审计，用离线评测和任务卡 TDD 让每次改动可回归。
