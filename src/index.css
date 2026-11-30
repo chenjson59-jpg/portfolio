@@ -1,0 +1,126 @@
+@import 'tailwindcss';
+
+/*
+  设计身份：审计档案 / Audit Dossier
+  墨蓝深色底 + 暖纸色文字 + 印章朱砂（仅用于风险/规则/激活）+ 青（通过/证据）
+  红色是语义信号（红笔批注、盖章），不是装饰主色。
+*/
+@theme {
+  --color-ink: #0f1620;
+  --color-panel: #16202c;
+  --color-panel-2: #1b2735;
+  --color-line: #283443;
+  --color-line-soft: #1f2937;
+  --color-paper: #e8e2d5;
+  --color-mute: #9aa7b4;
+  --color-faint: #6b7785;
+  --color-seal: #c2553c;
+  --color-seal-soft: #a84a35;
+  --color-teal: #6f9a8f;
+  --color-amber: #c99a4b;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --font-serif: Georgia, 'Times New Roman', 'Songti SC', 'STSong',
+    'Noto Serif SC', 'SimSun', serif;
+  --font-mono: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, 'Cascadia Code',
+    'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--color-ink);
+  color: var(--color-paper);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-seal) 32%, transparent);
+  color: var(--color-paper);
+}
+
+/* 键盘可达性：清晰的焦点圈 */
+:focus-visible {
+  outline: 2px solid var(--color-seal);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* 细分隔线（文书横线） */
+.hairline {
+  border-color: var(--color-line);
+}
+
+/* 代码 / 文件路径 */
+.codeface {
+  font-family: var(--font-mono);
+  font-feature-settings: 'liga' 0;
+}
+
+/* 印章标签：朱砂描边、低饱和，像批注而非高亮按钮 */
+.seal-stamp {
+  color: var(--color-seal);
+  border: 1px solid color-mix(in srgb, var(--color-seal) 55%, transparent);
+  background: color-mix(in srgb, var(--color-seal) 12%, transparent);
+}
+
+.teal-stamp {
+  color: var(--color-teal);
+  border: 1px solid color-mix(in srgb, var(--color-teal) 50%, transparent);
+  background: color-mix(in srgb, var(--color-teal) 12%, transparent);
+}
+
+.amber-stamp {
+  color: var(--color-amber);
+  border: 1px solid color-mix(in srgb, var(--color-amber) 50%, transparent);
+  background: color-mix(in srgb, var(--color-amber) 12%, transparent);
+}
+
+/* 代码块 */
+.codeblock {
+  background: #0b1119;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+}
+
+/* 链接下划线动画（克制） */
+.link-quiet {
+  color: var(--color-paper);
+  text-decoration: underline;
+  text-decoration-color: var(--color-line);
+  text-underline-offset: 3px;
+  transition: text-decoration-color 0.15s ease;
+}
+.link-quiet:hover {
+  text-decoration-color: var(--color-seal);
+}
+
+/* 档案卡片：以线代阴影，弱圆角 */
+.dossier {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+}
+
+/* 首页宣言的衬线语感（全站唯一的衬线表达） */
+.manifesto {
+  font-family: var(--font-serif);
+  letter-spacing: 0.01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

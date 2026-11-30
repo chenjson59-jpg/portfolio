@@ -1,0 +1,68 @@
+import { Container, SectionHeading } from '../components/ui'
+import { profile, stackGroups } from '../data/content'
+
+const principles = [
+  {
+    title: '让不可验证的内容显式暴露',
+    body: '模型负责语义生成，确定性规则负责引用、报价与事实口径；宁可 fail-loud，也不让风险被流畅的文本掩盖。',
+  },
+  {
+    title: '把 Demo 做成工程闭环',
+    body: '异步任务、取消重试、可观测性、幂等、离线测试与 CI 一样不少，而不是只交付一段提示词。',
+  },
+  {
+    title: '命名与实现严格对应',
+    body: '不把函数调用包装成自主 Agent，不把规划说成已完成；能做什么、不能替代人工做什么，都讲清楚。',
+  },
+]
+
+export default function About() {
+  return (
+    <div className="border-b hairline">
+      <Container className="py-14 sm:py-20">
+        <SectionHeading title="关于我" />
+        <div className="grid gap-12 lg:grid-cols-[1.4fr_1fr]">
+          <div className="space-y-4 text-[15px] leading-relaxed text-mute">
+            <p>
+              我是 {profile.name}，求职方向是
+              {profile.roles.join(' 与 ')}。{profile.tagline}
+            </p>
+            <p>
+              〈待填：教育背景、经历与项目之外的实践。建议 2–3 段，讲清你如何走到 LLM 应用工程方向，以及在这个独立项目里承担的全部角色：解析、抽取、检索、编写工作流、API 与任务后端、数据库、React/Electron 工作台与离线测试。〉
+            </p>
+            <p>
+              我更关注把不确定的模型能力纳入确定性的工程约束：用 RAG 给生成提供依据，用规则与覆盖漏斗让结果可审计，用离线评测和任务卡 TDD 让每次改动可回归。
+            </p>
+          </div>
+          <aside className="dossier h-fit p-6">
+            <h3 className="text-sm font-medium text-teal">工作原则</h3>
+            <ul className="mt-4 space-y-4">
+              {principles.map((p) => (
+                <li key={p.title}>
+                  <div className="text-sm font-medium text-paper">{p.title}</div>
+                  <div className="mt-1 text-[13px] leading-relaxed text-mute">{p.body}</div>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        </div>
+
+        <div className="mt-14">
+          <h3 className="mb-4 text-sm font-medium text-paper">技能分布</h3>
+          <div className="grid gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-2 lg:grid-cols-4">
+            {stackGroups.map((g) => (
+              <div key={g.group} className="bg-panel p-5">
+                <div className="text-sm font-medium text-teal">{g.group}</div>
+                <ul className="mt-3 space-y-1.5">
+                  {g.items.map((item) => (
+                    <li key={item} className="text-[13px] text-mute">{item}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
+      </Container>
+    </div>
+  )
+}

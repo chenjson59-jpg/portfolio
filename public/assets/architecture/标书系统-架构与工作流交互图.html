@@ -1,0 +1,1730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>标书编写多 Agent 系统 · 架构与工作流交互档案</title>
+<style>
+/* ============================================================
+   设计令牌：配色取自 docs/architecture.md 第三部分颜色图例，
+   共 7 种语义色（6 个分层色 + 1 个中性色）：6 个分层色对应架构图
+   的 6 个分层 band，并在流程步骤、详情抽屉中沿用；中性色仅用于
+   状态机小图与标签芯片，不作为架构分层。
+   ============================================================ */
+:root {
+  --paper: #f4f6f9;
+  --panel: #ffffff;
+  --ink: #1b2733;
+  --ink-soft: #3d4d5c;
+  --muted: #64748b;
+  --faint: #94a3b8;
+  --hairline: #d8e0e8;
+  --hairline-soft: #e6ecf2;
+  --shadow: 0 10px 30px rgba(27, 39, 51, .10), 0 2px 8px rgba(27, 39, 51, .06);
+
+  --c-front: #0284c7;   --t-front: #e8f4fc;
+  --c-api:   #0d9488;   --t-api:   #dff6f1;
+  --c-task:  #d97706;   --t-task:  #fdf3e0;
+  --c-engine:#7c3aed;   --t-engine:#f0ebfe;
+  --c-store: #16a34a;   --t-store: #e4f6ea;
+  --c-ext:   #e11d48;   --t-ext:   #fde8eb;
+  --c-neutral:#64748b;  --t-neutral:#f1f5f9;
+
+  --sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Code", Consolas, "Courier New", monospace;
+  --radius: 10px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: var(--sans);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+button { font-family: inherit; cursor: pointer; }
+code, .mono { font-family: var(--mono); font-size: .86em; }
+
+/* ---------------- 顶栏 ---------------- */
+.topbar {
+  background: var(--panel);
+  border-bottom: 1px solid var(--hairline);
+  padding: 18px 28px 0;
+  position: sticky; top: 0; z-index: 40;
+}
+.topbar h1 {
+  margin: 0; font-size: 20px; font-weight: 700; letter-spacing: .2px;
+  display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+}
+.topbar h1 .stamp {
+  font-family: var(--mono); font-size: 11px; font-weight: 500;
+  color: var(--muted); border: 1px solid var(--hairline);
+  padding: 2px 8px; border-radius: 4px; letter-spacing: .3px;
+}
+.topbar .sub {
+  margin: 6px 0 14px; color: var(--muted); font-size: 13px;
+}
+.tabrow { display: flex; gap: 4px; align-items: flex-end; flex-wrap: wrap; }
+.tab {
+  border: 1px solid transparent; border-bottom: none;
+  background: transparent; color: var(--muted);
+  padding: 9px 18px; font-size: 14px; font-weight: 600;
+  border-radius: 8px 8px 0 0; position: relative; top: 1px;
+}
+.tab:hover { color: var(--ink); background: var(--hairline-soft); }
+.tab.active { color: var(--ink); background: var(--paper); border-color: var(--hairline); }
+.tab .n { font-family: var(--mono); font-size: 11px; color: var(--faint); margin-right: 6px; }
+.toolrow {
+  margin-left: auto; display: flex; gap: 10px; align-items: center;
+  padding-bottom: 8px; flex-wrap: wrap; position: relative;
+}
+/* 全局搜索：跨 Tab 结果提示与无命中空态 */
+.search-hint {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 55;
+  background: var(--panel); border: 1px solid var(--hairline); border-radius: 8px;
+  box-shadow: var(--shadow); padding: 8px 10px; display: flex; flex-direction: column;
+  gap: 6px; max-width: min(340px, 92vw);
+}
+.search-hint[hidden] { display: none; }
+.search-hint .sh-btn {
+  border: 1px solid var(--hairline); background: var(--t-neutral); border-radius: 6px;
+  padding: 5px 10px; font-size: 12px; color: var(--ink-soft); text-align: left; line-height: 1.4;
+}
+.search-hint .sh-btn:hover { border-color: var(--faint); }
+.search-hint .sh-empty { font-size: 12px; color: var(--muted); padding: 2px 4px; white-space: nowrap; }
+.searchbox {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--panel); border: 1px solid var(--hairline);
+  border-radius: 8px; padding: 6px 10px; min-width: 220px;
+}
+.searchbox input {
+  border: none; outline: none; font-family: inherit; font-size: 13px;
+  width: 100%; background: transparent; color: var(--ink);
+}
+.searchbox svg { flex: none; color: var(--faint); }
+
+/* ---------------- 布局 ---------------- */
+.page { padding: 22px 28px 60px; max-width: 1440px; margin: 0 auto; }
+.view { display: none; }
+.view.active { display: block; }
+
+.panel {
+  background: var(--panel); border: 1px solid var(--hairline);
+  border-radius: var(--radius); padding: 18px 20px;
+}
+.panel + .panel { margin-top: 16px; }
+.panel h2 {
+  margin: 0 0 4px; font-size: 15px; font-weight: 700;
+}
+.panel .hint { margin: 0 0 14px; color: var(--muted); font-size: 12.5px; }
+
+/* ---------------- 图层筛选 chip ---------------- */
+.chiprow { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 7px;
+  border: 1px solid var(--hairline); background: var(--panel);
+  border-radius: 999px; padding: 5px 13px 5px 10px;
+  font-size: 12.5px; color: var(--ink-soft); font-weight: 600;
+  transition: opacity .18s, background .18s;
+}
+.chip .dot { width: 9px; height: 9px; border-radius: 50%; }
+.chip.off { opacity: .38; }
+.chip:hover { border-color: var(--faint); }
+.legend-note { font-size: 12px; color: var(--faint); margin-left: auto; align-self: center; }
+
+/* ---------------- 架构 SVG ---------------- */
+.svg-wrap { position: relative; overflow-x: auto; border: 1px solid var(--hairline-soft); border-radius: 8px; background: #fbfcfe; }
+/* 窄屏下架构图在容器内横滚：左右边缘渐变 + 气泡提示，提示还有内容 */
+.svg-wrap::before, .svg-wrap::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 28px; z-index: 5;
+  pointer-events: none; opacity: 0; transition: opacity .2s;
+}
+.svg-wrap::before { left: 0; background: linear-gradient(90deg, rgba(251,252,254,.96), rgba(251,252,254,0)); }
+.svg-wrap::after { right: 0; background: linear-gradient(270deg, rgba(251,252,254,.96), rgba(251,252,254,0)); }
+.svg-wrap.can-left::before, .svg-wrap.can-right::after { opacity: 1; }
+.svg-scroll-tip {
+  position: absolute; right: 10px; bottom: 8px; z-index: 6; pointer-events: none;
+  font-size: 11px; color: var(--muted); background: rgba(255,255,255,.94);
+  border: 1px solid var(--hairline-soft); border-radius: 999px; padding: 2px 11px;
+  transition: opacity .3s;
+}
+svg.arch { width: 100%; min-width: 1080px; height: auto; display: block; }
+.band { fill: var(--panel); stroke: var(--hairline); stroke-width: 1; rx: 12; }
+.band-label { font-size: 12.5px; font-weight: 700; }
+.band-tag { font-family: var(--mono); font-size: 10px; }
+.node rect.body {
+  stroke-width: 1.6; cursor: pointer;
+  transition: opacity .18s, filter .18s;
+}
+.node text { pointer-events: none; }
+.node .title { font-size: 13px; font-weight: 700; }
+.node .sub { font-size: 10.5px; font-weight: 500; }
+.node .badge { font-family: var(--mono); font-size: 9.5px; }
+.node:hover rect.body { filter: brightness(.96); stroke-width: 2.4; }
+.node.dimmed, .edge.dimmed, .elabel.dimmed, .band.dimmed { opacity: .14; }
+.node.search-hit rect.body { stroke-width: 3; stroke: var(--ink); }
+.edge { fill: none; stroke-width: 1.6; opacity: .55; transition: opacity .18s, stroke-width .18s; }
+.edge.dashed { stroke-dasharray: 6 5; }
+/* 跨层边（跳过一个以上 band）从中间节点下方穿过，弱化以降低视觉干扰；高亮/隐藏态仍可覆盖 */
+.edge.cross { opacity: .3; }
+.edge.cross.dimmed { opacity: .14; }
+.edge.lit { opacity: 1; stroke-width: 2.4; }
+.elabel { font-size: 10.5px; fill: var(--muted); transition: opacity .18s; }
+.elabel rect { fill: #fbfcfe; stroke: var(--hairline-soft); rx: 4; }
+.elabel.lit text { fill: var(--ink); font-weight: 700; }
+.elabel.lit rect { stroke: var(--faint); }
+.edge.flowing { stroke-dasharray: 7 6; animation: dash 1.1s linear infinite; }
+@keyframes dash { to { stroke-dashoffset: -13; } }
+@media (prefers-reduced-motion: reduce) {
+  .edge.flowing { animation: none; }
+  * { scroll-behavior: auto !important; }
+}
+
+/* ---------------- 抽屉 ---------------- */
+.drawer-mask {
+  position: fixed; inset: 0; background: rgba(27,39,51,.28);
+  opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 60;
+}
+.drawer-mask.open { opacity: 1; pointer-events: auto; }
+.drawer {
+  position: fixed; top: 0; right: 0; height: 100vh; width: min(460px, 94vw);
+  background: var(--panel); z-index: 70; box-shadow: var(--shadow);
+  transform: translateX(102%); transition: transform .24s ease;
+  display: flex; flex-direction: column;
+}
+.drawer.open { transform: translateX(0); }
+.drawer-head {
+  padding: 20px 22px 14px; border-bottom: 1px solid var(--hairline-soft);
+  position: relative;
+}
+.drawer-head .layer-tag {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 12px; font-weight: 700; border-radius: 999px;
+  padding: 3px 11px; margin-bottom: 10px;
+}
+.drawer-head .layer-tag .dot { width: 8px; height: 8px; border-radius: 50%; }
+.drawer-head h3 { margin: 0; font-size: 17px; font-weight: 700; }
+.drawer-close {
+  position: absolute; top: 16px; right: 16px;
+  border: 1px solid var(--hairline); background: var(--panel);
+  width: 30px; height: 30px; border-radius: 8px; color: var(--muted); font-size: 15px;
+}
+.drawer-close:hover { color: var(--ink); border-color: var(--faint); }
+.drawer-body { padding: 16px 22px 30px; overflow-y: auto; }
+.dsec { margin-bottom: 20px; }
+.dsec h4 {
+  margin: 0 0 8px; font-size: 12px; font-weight: 700; color: var(--muted);
+  letter-spacing: .4px;
+}
+.dsec p { margin: 0; color: var(--ink-soft); font-size: 13.5px; }
+.codechip {
+  display: block; width: 100%; text-align: left;
+  background: #0f1b26; color: #c9d8e6; border-radius: 8px;
+  padding: 9px 12px; margin-bottom: 7px; border: 1px solid #1d2c3a;
+}
+.codechip .f { color: #7dd3fc; font-weight: 600; word-break: break-all; }
+.codechip .n { color: #fbbf24; }
+.codechip .d { display: block; color: #8aa0b4; font-size: 12px; margin-top: 2px; }
+.io-grid { display: grid; grid-template-columns: auto 1fr; gap: 5px 12px; font-size: 13px; }
+.io-grid .k { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.io-grid .v { color: var(--ink-soft); }
+.adrchip {
+  display: inline-block; margin: 0 6px 6px 0;
+  font-family: var(--mono); font-size: 11.5px; font-weight: 600;
+  border: 1px solid var(--hairline); border-radius: 6px; padding: 3px 9px;
+  color: var(--ink-soft); background: var(--t-neutral);
+}
+.boundary {
+  border-left: 3px solid var(--c-task); background: var(--t-task);
+  border-radius: 0 8px 8px 0; padding: 10px 13px; font-size: 13px; color: #7c4a08;
+}
+.boundary.future { border-left-color: var(--c-engine); background: var(--t-engine); color: #4c2a85; }
+.kvlist { margin: 0; padding-left: 18px; color: var(--ink-soft); font-size: 13.5px; }
+.kvlist li { margin-bottom: 5px; }
+
+/* ---------------- 工作流 ---------------- */
+.player-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.pbtn {
+  border: 1px solid var(--hairline); background: var(--panel);
+  border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 600;
+  color: var(--ink-soft);
+}
+.pbtn:hover { border-color: var(--faint); color: var(--ink); }
+.pbtn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+.pbtn.primary:hover { background: #2c3e50; }
+.pbtn:disabled { opacity: .4; cursor: not-allowed; }
+.step-counter { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+.progress-track { flex: 1; min-width: 140px; height: 5px; background: var(--hairline-soft); border-radius: 99px; overflow: hidden; }
+.progress-fill { height: 100%; background: var(--ink); border-radius: 99px; transition: width .3s; }
+
+.phase-rail { display: flex; gap: 0; margin-bottom: 18px; border: 1px solid var(--hairline); border-radius: 10px; overflow: hidden; }
+.phase {
+  flex: 1; padding: 10px 12px; font-size: 12.5px; font-weight: 700;
+  border-right: 1px solid var(--hairline); position: relative;
+  color: var(--muted); background: var(--panel);
+}
+.phase:last-child { border-right: none; }
+.phase .pn { font-family: var(--mono); font-size: 10.5px; display: block; margin-bottom: 2px; }
+.phase.active { color: #fff; }
+.phase.done { color: var(--ink); }
+/* 窄屏：阶段栏整体横向滑动，标签不折行，桌面端布局不变 */
+@media (max-width: 600px) {
+  .phase-rail { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; }
+  .phase { flex: 0 0 auto; white-space: nowrap; }
+}
+
+.flow-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 12px;
+}
+.step-card {
+  position: relative; background: var(--panel); border: 1.5px solid var(--hairline);
+  border-radius: 10px; padding: 13px 14px 12px; cursor: pointer;
+  transition: border-color .2s, box-shadow .2s, transform .2s, opacity .2s;
+}
+.step-card .sn {
+  font-family: var(--mono); font-size: 11px; font-weight: 700;
+  display: inline-block; margin-bottom: 7px;
+}
+.step-card h4 { margin: 0 0 5px; font-size: 13.5px; font-weight: 700; }
+.step-card p {
+  margin: 0; font-size: 12px; color: var(--muted); line-height: 1.55;
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2;
+  -webkit-box-orient: vertical; overflow: hidden;
+}
+.step-card .lane-dot { position: absolute; top: 12px; right: 13px; width: 9px; height: 9px; border-radius: 50%; }
+.step-card:hover { border-color: var(--faint); transform: translateY(-1px); }
+.step-card.active {
+  border-color: var(--ink); box-shadow: var(--shadow);
+}
+.step-card.active .lane-dot { box-shadow: 0 0 0 4px rgba(27,39,51,.12); }
+.step-card.done { opacity: .72; }
+.step-card.search-hit { border-width: 2.5px; border-color: var(--ink); }
+
+.narrate {
+  margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+}
+@media (max-width: 900px) { .narrate { grid-template-columns: 1fr; } }
+.narrate .stage-title { font-size: 16px; font-weight: 700; margin: 0 0 8px; display: flex; gap: 10px; align-items: center; }
+.narrate .stage-title .lane-tag { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 10px; }
+.evidence { margin: 0; }
+.evidence .codechip { margin-bottom: 8px; }
+
+.minis { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; align-items: start; }
+@media (max-width: 980px) { .minis { grid-template-columns: 1fr; } }
+/* 固定渲染高度 + 统一 viewBox 比例，保证两张小图等高、底边对齐 */
+.minis svg { width: 100%; height: 240px; display: block; }
+.mini-caption { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+
+/* ---------------- ADR 页 ---------------- */
+.term-callout {
+  background: var(--t-engine); border: 1px solid #ddd0fb;
+  border-radius: var(--radius); padding: 16px 18px; margin-bottom: 18px;
+}
+.term-callout h3 { margin: 0 0 8px; font-size: 14.5px; color: #4c2a85; }
+.term-callout p { margin: 0; font-size: 13px; color: #4c3570; }
+.adr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+.adr-card {
+  background: var(--panel); border: 1px solid var(--hairline);
+  border-radius: var(--radius); padding: 15px 17px; border-top: 3px solid var(--c-neutral);
+}
+.adr-card.accepted { border-top-color: var(--c-store); }
+.adr-card.deferred { border-top-color: var(--c-task); }
+.adr-card.revised { border-top-color: var(--c-api); }
+.adr-card .ah { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; flex-wrap: wrap; }
+.adr-card .aid { font-family: var(--mono); font-weight: 700; font-size: 13px; }
+.status-pill {
+  font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 9px;
+}
+.status-pill.accepted { background: var(--t-store); color: #14532d; }
+.status-pill.deferred { background: var(--t-task); color: #78350f; }
+.status-pill.revised { background: var(--t-api); color: #134e4a; }
+.adr-card h4 { margin: 0 0 7px; font-size: 14px; }
+.adr-card p { margin: 0 0 8px; font-size: 12.8px; color: var(--ink-soft); }
+.adr-card .alt { font-size: 12px; color: var(--muted); }
+.adr-card .alt b { color: var(--ink-soft); }
+.adr-footnote {
+  color: var(--muted); font-size: 12.5px; line-height: 1.6;
+  background: var(--t-neutral); border: 1px solid var(--hairline);
+  border-radius: 8px; padding: 10px 14px; margin: 14px 0 0;
+}
+
+.road { margin-top: 8px; position: relative; padding-left: 22px; }
+.road::before { content: ""; position: absolute; left: 6px; top: 6px; bottom: 6px; width: 2px; background: var(--hairline); }
+.road-item { position: relative; margin-bottom: 16px; }
+.road-item::before {
+  content: ""; position: absolute; left: -22px; top: 5px;
+  width: 12px; height: 12px; border-radius: 50%; background: var(--panel);
+  border: 2.5px solid var(--c-engine);
+}
+.road-item h4 { margin: 0 0 3px; font-size: 13.5px; }
+.road-item p { margin: 0; font-size: 12.8px; color: var(--muted); }
+.tech-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.tech-chip {
+  font-family: var(--mono); font-size: 11.5px; border: 1px solid var(--hairline);
+  border-radius: 7px; padding: 4px 10px; background: var(--t-neutral); color: var(--ink-soft);
+}
+.sec-title { font-size: 16px; font-weight: 700; margin: 26px 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--hairline-soft); }
+/* ---------------- 工程深度页 ---------------- */
+.deep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+.deep-card {
+  background: var(--panel); border: 1px solid var(--hairline);
+  border-left: 3px solid var(--c-api); border-radius: 8px; padding: 13px 15px;
+  transition: border-color .18s, box-shadow .18s;
+}
+.deep-card h4 { margin: 0 0 6px; font-size: 13.5px; }
+.deep-card p { margin: 0; font-size: 12.5px; color: var(--ink-soft); line-height: 1.6; }
+.deep-card .ev { display: block; margin-top: 8px; font-family: var(--mono); font-size: 10.5px; color: var(--faint); word-break: break-all; }
+.deep-card.search-hit { border-color: var(--ink); border-width: 2px; box-shadow: var(--shadow); }
+.table-scroll { overflow-x: auto; border: 1px solid var(--hairline-soft); border-radius: 8px; }
+table.data-table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 12.5px; }
+.data-table th {
+  text-align: left; background: var(--t-neutral); color: var(--ink-soft);
+  font-size: 11.5px; letter-spacing: .3px; padding: 9px 12px; white-space: nowrap;
+}
+.data-table td { padding: 9px 12px; border-top: 1px solid var(--hairline-soft); vertical-align: top; color: var(--ink-soft); line-height: 1.55; }
+.data-table tr.grp td { background: var(--hairline-soft); font-weight: 700; color: var(--ink); font-size: 12px; }
+.data-table td.mono { font-family: var(--mono); font-size: 11px; white-space: nowrap; color: var(--ink); }
+.data-table tr.search-hit td { background: var(--t-task); }
+.m { font-family: var(--mono); font-weight: 700; font-size: 10.5px; border-radius: 5px; padding: 2px 7px; display: inline-block; min-width: 54px; text-align: center; }
+.m-get { background: var(--t-api); color: var(--c-api); }
+.m-post { background: var(--t-task); color: var(--c-task); }
+.m-put { background: var(--t-engine); color: var(--c-engine); }
+.m-delete { background: var(--t-ext); color: var(--c-ext); }
+.pill { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 2px 9px; white-space: nowrap; display: inline-block; }
+.pill.ok { background: var(--t-store); color: #14532d; }
+.pill.warn { background: var(--t-task); color: #78350f; }
+.pill.fail { background: var(--t-ext); color: #9f1239; }
+.pill.self { background: var(--t-api); color: #134e4a; }
+.status-legend { font-size: 12px; color: var(--muted); margin: 10px 2px 0; line-height: 1.7; }
+.status-legend code { background: var(--t-neutral); border-radius: 4px; padding: 1px 6px; margin: 0 2px; }
+
+/* 窄屏：卡片网格允许收窄到容器内，避免固定最小列宽撑出页面级横滚（须位于网格基础规则之后） */
+@media (max-width: 600px) {
+  .deep-grid, .adr-grid, .flow-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.foot-note { color: var(--faint); font-size: 12px; margin-top: 26px; text-align: center; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>
+    标书编写多 Agent 系统 · 架构与工作流交互档案
+    <span class="stamp">v0.1.0 · main 分支代码实证</span>
+  </h1>
+  <p class="sub">点击任意节点查看职责、代码证据与架构决策；流程页可逐步播放一次任务的完整生命周期。术语界定：本系统为多角色 LLM 工作流（Plan-and-Execute），非运行时自主 Agent。</p>
+  <div class="tabrow">
+    <button class="tab active" data-view="arch"><span class="n">01</span>架构总览</button>
+    <button class="tab" data-view="flow"><span class="n">02</span>端到端工作流</button>
+    <button class="tab" data-view="adr"><span class="n">03</span>ADR 决策录与二期路线</button>
+    <button class="tab" data-view="deep"><span class="n">04</span>工程深度</button>
+    <div class="toolrow">
+      <label class="searchbox">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="searchInput" type="text" placeholder="搜索节点 / 文件 / 关键词，如 Chroma、修订、doc_id" aria-label="全局搜索" />
+      </label>
+      <div class="search-hint" id="searchHint" hidden role="status"></div>
+    </div>
+  </div>
+</header>
+
+<main class="page">
+  <!-- ================= 视图 1：架构总览 ================= -->
+  <section class="view active" id="view-arch">
+    <div class="panel">
+      <h2>分层架构图</h2>
+      <p class="hint">六层语义分区沿用 docs/architecture.md 颜色图例；实线为同步/调用关系，虚线为异步、降级或兜底路径。点击节点打开证据抽屉。</p>
+      <div class="chiprow" id="layerChips"></div>
+      <div class="svg-wrap" id="svgWrap"><svg class="arch" id="archSvg" viewBox="0 0 1320 1010" role="img" aria-label="系统分层架构图"></svg><span class="svg-scroll-tip" id="svgScrollTip" hidden>可横向滚动 →</span></div>
+    </div>
+  </section>
+
+  <!-- ================= 视图 2：端到端工作流 ================= -->
+  <section class="view" id="view-flow">
+    <div class="panel">
+      <h2>一次任务的生命周期：从 PDF 上传到标书交付</h2>
+      <p class="hint">14 个步骤对应五个阶段，颜色点表示主导层级。点击任意步骤跳转，或用播放键按序追踪（与产品内 JSONL 任务轨迹同构）。</p>
+      <div class="player-bar">
+        <button class="pbtn" id="btnReset">重置</button>
+        <button class="pbtn" id="btnPrev">上一步</button>
+        <button class="pbtn primary" id="btnPlay">播放</button>
+        <button class="pbtn" id="btnNext">下一步</button>
+        <span class="step-counter" id="stepCounter">— / 14</span>
+        <div class="progress-track"><div class="progress-fill" id="progressFill" style="width:0"></div></div>
+      </div>
+      <div class="phase-rail" id="phaseRail"></div>
+      <div class="flow-grid" id="flowGrid"></div>
+      <div class="narrate">
+        <div class="panel" style="margin-top:0">
+          <div class="stage-title" id="narrateTitle"><span class="lane-tag" id="narrateTag"></span><span id="narrateName">选择一个步骤查看说明</span></div>
+          <p id="narrateText" style="color:var(--ink-soft);font-size:13.5px;margin:0">点击上方步骤卡片，或按播放键从第一步开始。</p>
+        </div>
+        <div class="panel" style="margin-top:0">
+          <h2 style="font-size:13.5px">代码证据</h2>
+          <p class="hint">所有引用均来自当前 main 分支源码。</p>
+          <div class="evidence" id="narrateEvidence"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>两张关键状态机</h2>
+      <p class="hint">任务四态映射与单章节写作-评审-修订循环，是面试中解释「异步可靠性」与「质量闸门」的两张核心小图。</p>
+      <div class="minis">
+        <div>
+          <svg id="miniState" viewBox="0 0 560 250" preserveAspectRatio="xMidYMid meet" role="img" aria-label="任务状态机"></svg>
+          <p class="mini-caption">队列状态经 api/jobs.py 的 map_state 归一为四种 API 状态；未知状态按执行中处理，执行器未启动时任务永久 pending 不自动失败。</p>
+        </div>
+        <div>
+          <svg id="miniLoop" viewBox="0 0 560 250" preserveAspectRatio="xMidYMid meet" role="img" aria-label="章节写作循环"></svg>
+          <p class="mini-caption">占位章节不调模型直接 100 分；修订只在低于阈值且未达上限时触发，且新稿得分不低于当前最佳才采纳（修订不降分）。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 视图 3：ADR ================= -->
+  <section class="view" id="view-adr">
+    <div class="term-callout">
+      <h3>术语界定（AGENTS.md 第 1 节）</h3>
+      <p>多角色 LLM 工作流：Planner / Writer / Reviewer / Reviser 是职责固定的函数节点，按预定义流程协作，章节级并发由标准库 ThreadPoolExecutor 扇出；自主多 Agent 指运行时自主选工具、决定下一步并由图编排框架管理状态迁移——本系统刻意不做。README 与简历只能描述已实现并可验证的能力。</p>
+    </div>
+    <h2 class="sec-title">架构决策记录（docs/tech-decisions.md）</h2>
+    <div class="adr-grid" id="adrGrid"></div>
+    <p class="adr-footnote" id="adrFootnote">编号说明：ADR-010 在 docs/tech-decisions.md 与仓库 git 全历史（git log -S 检索）中均无任何记录，无废止、合并或重编号记载，属预留空号；ADR-011–013 为该文档第 6 节登记的第二期暂缓决策，ADR-014–015 为后续增补决策。</p>
+    <h2 class="sec-title">二期改进路线（docs/roadmap.md，2026-11-21 定稿）</h2>
+    <div class="panel"><div class="road" id="roadWrap"></div></div>
+    <h2 class="sec-title">技术栈版本快照（pyproject.toml / frontend/package.json）</h2>
+    <div class="panel"><div class="tech-chips" id="techChips"></div></div>
+    <p class="foot-note">本档案由代码库实扫生成，文件行号以生成时 main 分支为准；后续代码演进后行号可能漂移，以函数/类名为准。</p>
+  </section>
+
+  <!-- ================= 视图 4：工程深度 ================= -->
+  <section class="view" id="view-deep">
+    <div class="panel">
+      <h2>安全设计：七道防线</h2>
+      <p class="hint">桌面端、接口层、下载链路的安全控制点，全部可在 main 分支找到函数级证据。</p>
+      <div class="deep-grid" id="securityGrid"></div>
+    </div>
+
+    <div class="panel">
+      <h2>故障与降级矩阵</h2>
+      <p class="hint">每个外部依赖或子流程失败时的真实行为：能降级的明确收口，刻意不兜底的说明原因——而不是笼统地写"高可用"。</p>
+      <div class="table-scroll"><table class="data-table" id="degradeTable"></table></div>
+    </div>
+
+    <div class="panel">
+      <h2>API 全景：30 个端点（/api 前缀，按域分组）</h2>
+      <p class="hint">路径与方法按 api/routes.py、api/library.py 的路由装饰器逐一核对；两个 APIRouter 均挂 prefix="/api"。</p>
+      <div class="table-scroll"><table class="data-table" id="apiTable"></table></div>
+      <p class="status-legend" id="statusLegend"></p>
+    </div>
+
+    <div class="panel">
+      <h2>关键工程常量</h2>
+      <p class="hint">面试中常被追问的"具体数字"：限流、分块、重试、轮询均为代码中的真实默认值，配置项可经 .env 覆盖。</p>
+      <div class="table-scroll"><table class="data-table" id="constTable"></table></div>
+      <p class="foot-note" style="text-align:left">行号以 2026-11-30 main 分支为准，后续可能漂移，以函数/类名/配置键名为准。</p>
+    </div>
+  </section>
+</main>
+
+<div class="drawer-mask" id="drawerMask"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" aria-label="节点代码证据详情">
+  <div class="drawer-head">
+    <span class="layer-tag" id="dLayer"><span class="dot"></span><span id="dLayerName"></span></span>
+    <h3 id="dTitle"></h3>
+    <button class="drawer-close" id="drawerClose" aria-label="关闭">✕</button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<script>
+/* ============================================================
+   一、图层与节点数据（坐标为 viewBox 1320×1010 内的手工布局）
+   ============================================================ */
+const LAYERS = [
+  { id: "front",  name: "前端工作台", color: "var(--c-front)",  tint: "var(--t-front)"  },
+  { id: "api",    name: "接口层",     color: "var(--c-api)",    tint: "var(--t-api)"    },
+  { id: "task",   name: "任务层",     color: "var(--c-task)",   tint: "var(--t-task)"   },
+  { id: "engine", name: "处理引擎",   color: "var(--c-engine)", tint: "var(--t-engine)" },
+  { id: "store",  name: "存储层",     color: "var(--c-store)",  tint: "var(--t-store)"  },
+  { id: "ext",    name: "外部服务",   color: "var(--c-ext)",    tint: "var(--t-ext)"    },
+];
+const LAYER_OF = Object.fromEntries(LAYERS.map(l => [l.id, l]));
+
+const BANDS = [
+  { layer: "front",  x: 24, y: 60,  w: 1272, h: 128, tag: "L1" },
+  { layer: "api",    x: 24, y: 212, w: 1272, h: 118, tag: "L2" },
+  { layer: "task",   x: 24, y: 354, w: 1272, h: 132, tag: "L3" },
+  { layer: "engine", x: 24, y: 510, w: 1272, h: 142, tag: "L4" },
+  { layer: "store",  x: 24, y: 676, w: 1272, h: 122, tag: "L5" },
+  { layer: "ext",    x: 24, y: 822, w: 1272, h: 122, tag: "L6" },
+];
+
+const NODES = [
+  /* ---------- L1 前端 ---------- */
+  { id: "spa", layer: "front", x: 120, y: 92, w: 280, h: 78,
+    title: "React 工作台（SPA）", sub: "四个工作区 · 全局任务栏 · 1.5s 轮询",
+    badge: "frontend/src/App.tsx",
+    resp: "单页应用承载上传解析、文档库、编写标书、任务与产物四个工作区；轮询 Hook 挂在 App 层，切换页面不卸载任务状态。底部全局任务栏聚合全部在途任务，终态条目留存到显式关闭。",
+    files: [
+      { f: "frontend/src/App.tsx", l: "231-276", d: "统一 poller：1.5s 遍历未终态任务，在途锁防重复 tick" },
+      { f: "frontend/src/App.tsx", l: "60-142", d: "GlobalTaskBar：多任务集合与终态留存" },
+      { f: "frontend/src/pages/", l: "", d: "Upload / Library / Write / History / ExtractionEditor 等页面" },
+    ],
+    io: { in: "用户操作、GET /api/jobs 轮询结果", out: "POST /api/parse、/api/bids 等请求" },
+    adr: ["ADR-002"],
+    b2: "投标人资料只在会话内保留，不写 localStorage；任务 ID 与最后文档 ID 持久化。" },
+  { id: "form", layer: "front", x: 520, y: 92, w: 280, h: 78,
+    title: "双运行形态（同一套前端）", sub: "Electron 桌面端 / 浏览器 Web 端",
+    badge: "api/main.py:63",
+    resp: "同一份 React 构建产物：Electron 经 preload 桥获得打开 Word、定位目录能力；浏览器环境自动隐藏桌面按钮，以预览/下载替代。FastAPI 单端口挂载 dist，桌面与 Web 共用后端接口。",
+    files: [
+      { f: "api/main.py", l: "62-65", d: "dist 存在时 StaticFiles 挂载到单端口" },
+      { f: "frontend/src/desktop.ts", l: "", d: "检测 window.desktop 桥是否存在，能力降级" },
+    ],
+    io: { in: "同一套 /api 接口", out: "桌面 IPC 或浏览器下载" },
+    adr: ["ADR-001", "ADR-002"] },
+  { id: "electron", layer: "front", x: 920, y: 92, w: 280, h: 78,
+    title: "Electron 主进程 + IPC 白名单", sub: "contextIsolation · 路径/Origin 双白名单",
+    badge: "electron/main.cjs · trust.cjs",
+    resp: "渲染进程只能调用 openPath / showItemInFolder 两个受限能力；主进程解析绝对路径并校验位于 upload/ 根目录内，越界、跨盘符、不存在一律拒绝。HTTP 下载另做可信 Origin 精确匹配，防止桌面端被当 SSRF 跳板。",
+    files: [
+      { f: "frontend/electron/main.cjs", l: "39-53", d: "resolveAllowed：path.relative 防目录穿越" },
+      { f: "frontend/electron/trust.cjs", l: "61-71", d: "isTrustedUrl：http(s) origin 精确相等" },
+      { f: "frontend/electron/preload.cjs", l: "", d: "contextBridge 只暴露两个方法，nodeIntegration=false" },
+    ],
+    io: { in: "渲染进程 IPC 调用", out: "shell.openPath / showItemInFolder" },
+    adr: ["ADR-001"],
+    b1: "刻意不暴露通用文件系统 API，安全优先于功能便利。" },
+
+  /* ---------- L2 接口层 ---------- */
+  { id: "fastapi", layer: "api", x: 70, y: 240, w: 270, h: 72,
+    title: "FastAPI 应用工厂", sub: "CORS · Token 守卫 · 单端口",
+    badge: "api/main.py",
+    resp: "uvicorn 启动入口；装配 CORS、可选 X-API-Token 中间件（仅拦截烧 LLM 的 /api 接口，健康检查放行）、路由注册与前端静态资源挂载；lifespan 内尽力建表，数据库不可用仅告警不阻断。",
+    files: [
+      { f: "api/main.py", l: "30-67", d: "create_app：中间件顺序与 SPA 挂载" },
+      { f: "api/main.py", l: "44-60", d: "API_TOKEN 简易鉴权，健康检查与 OPTIONS 放行" },
+      { f: "src/config.py", l: "47-53", d: "默认仅 127.0.0.1:8001 监听" },
+    ],
+    io: { in: "HTTP 请求", out: "路由分发 / 静态页面" },
+    adr: ["ADR-002"],
+    b1: "默认无鉴权、仅本机监听；公网部署需显式配置 API_TOKEN。" },
+  { id: "routes", layer: "api", x: 390, y: 240, w: 310, h: 72,
+    title: "路由与资料库接口", sub: "校验/落盘/入队 · 202 job_id · 白名单下载",
+    badge: "api/routes.py · library.py",
+    resp: "parse/bids/jobs/sections/profiles 等 30 个端点（含 /health，按 api/ 路由装饰器实测）；长任务只做校验、落盘、入队并返回 202，不在请求内执行。产物下载限定 bid.md 等 5 个白名单文件且路径必须落在对应目录；另提供 cancel/retry、trace、metrics 等运维端点。",
+    files: [
+      { f: "api/routes.py", l: "118-156", d: "POST /parse 与 GET /jobs 轮询" },
+      { f: "api/routes.py", l: "259-317", d: "编写、补写、任务历史与资料 CRUD" },
+      { f: "api/library.py", l: "35,289-294", d: "_ALLOWED_BID_FILES 白名单与路径校验" },
+    ],
+    io: { in: "表单上传 / JSON / 路径参数", out: "202+job_id、任务视图、文件流、中文 detail" },
+    adr: ["ADR-002", "ADR-009"] },
+  { id: "schemas", layer: "api", x: 750, y: 240, w: 240, h: 72,
+    title: "Pydantic 契约层", sub: "请求/响应 Schema · 中文校验错误",
+    badge: "api/schemas.py",
+    resp: "集中定义 ParseAccepted、JobStatus、BidCreate、SectionDetail 等请求响应模型，参数校验错误返回标准字段数组；编写参数（修订次数、阈值、章节数 0–50）在此约束。",
+    files: [
+      { f: "api/schemas.py", l: "", d: "全部接口的请求/响应模型与字段约束" },
+    ],
+    io: { in: "原始 HTTP 参数", out: "类型化对象 / 422 校验错误" },
+    adr: ["ADR-002"] },
+
+  /* ---------- L3 任务层 ---------- */
+  { id: "dispatch", layer: "task", x: 60, y: 384, w: 240, h: 84,
+    title: "任务分发器", sub: "双后端 · 统一任务视图 · 排队深度",
+    badge: "api/dispatch.py",
+    resp: "生成 uuid job_id，按 TASK_BACKEND 选择 Celery 或 Local 后端；两种后端对外返回字段完全一致的任务视图（ISO 时间、四态状态、进度、结果、错误）。队列满返 429、队列不可用返 503；worker 在线探测 5 秒缓存。",
+    files: [
+      { f: "api/dispatch.py", l: "64-174", d: "CeleryBackend：任务标记 + AsyncResult 视图" },
+      { f: "api/dispatch.py", l: "177-332", d: "LocalBackend：内存表 + 线程池" },
+      { f: "api/dispatch.py", l: "476-498", d: "worker_status：control.ping 探测" },
+    ],
+    io: { in: "提交/查询请求", out: "job_id、统一任务视图" },
+    adr: ["ADR-003"] },
+  { id: "celery", layer: "task", x: 340, y: 384, w: 220, h: 84,
+    title: "Celery + Redis 队列", sub: "solo 池 · DB0 队列 / DB1 结果",
+    badge: "src/celery_app.py",
+    resp: "Celery 应用 bidding，默认队列同名；task_acks_late、track_started，结果 24 小时过期。Windows 不支持 prefork，worker 必须 --pool=solo 运行。先写 bidding:job:{id} 任务标记再入队，pending 阶段也能查到元数据。",
+    files: [
+      { f: "src/celery_app.py", l: "6-20", d: "应用配置：solo 池、结果过期、eager 开关" },
+      { f: "api/dispatch.py", l: "84-105", d: "先写 Redis 标记再 apply_async" },
+    ],
+    io: { in: "入队消息", out: "任务投递、状态/进度结果" },
+    adr: ["ADR-003", "ADR-014"],
+    b1: "Windows solo 池意味着单 worker 串行消费，靠 local 模式与多进程部署扩展。" },
+  { id: "worker", layer: "task", x: 600, y: 384, w: 300, h: 84,
+    title: "Worker：四类任务 + 进度节流", sub: "parse / write / supplement / rewrite",
+    badge: "src/tasks.py",
+    resp: "Celery 任务壳与 Local 后端共用同一套 run_* 核心函数。ProgressReporter 0.5 秒节流、只保留最近 50 条、上报失败不阻断主任务；每个任务经 job_scope 绑定 JSONL 轨迹，终态同步写 PostgreSQL 任务历史。",
+    files: [
+      { f: "src/tasks.py", l: "28-54", d: "ProgressReporter 节流与快照" },
+      { f: "src/tasks.py", l: "106-176", d: "parse_document / write_bid 两个主任务" },
+      { f: "src/tasks.py", l: "191-257", d: "补写与章节级重写任务（原地更新产物）" },
+    ],
+    io: { in: "任务参数", out: "解析/编写摘要、进度、终态" },
+    adr: ["ADR-003"] },
+  { id: "local", layer: "task", x: 940, y: 384, w: 230, h: 84,
+    title: "Local 线程池兜底", sub: "无 Redis 环境 · 重启即失",
+    badge: "api/dispatch.py:177",
+    resp: "进程内任务表 + ThreadPoolExecutor，接口形状与 Celery 模式完全一致，测试与无队列环境零外部依赖运行；任务状态仅存内存，进程结束即丢失。",
+    files: [
+      { f: "api/dispatch.py", l: "188-205", d: "submit：加锁写表后提交线程池" },
+      { f: "src/config.py", l: "58-63", d: "TASK_BACKEND 切换，默认 celery" },
+    ],
+    io: { in: "同 Celery 模式的任务参数", out: "同一套任务视图" },
+    adr: ["ADR-003"],
+    b1: "定位为测试/演示兜底，不承担持久化语义。" },
+
+  /* ---------- L4 处理引擎 ---------- */
+  { id: "parse", layer: "engine", x: 46, y: 540, w: 200, h: 88,
+    title: "文档解析", sub: "MinerU 云端 + PyMuPDF 兜底",
+    badge: "src/parsing/ · pipeline.py",
+    resp: "PDF → Markdown + 书签章节树 + 图片 + manifest。auto 模式先试云端（超 200 页均衡分片、轮询、安全解压），任何异常统一回退本地并记录原因；以 PDF 书签为章节骨架，无书签按页拼接不阻断。sha256[:16] 作 doc_id，产物可缓存复用。",
+    files: [
+      { f: "src/pipeline.py", l: "184-192", d: "云端失败统一回退本地的唯一收口" },
+      { f: "src/parsing/mineru_client.py", l: "", d: "申请/上传/轮询/下载 + RetryPolicy 分类退避" },
+      { f: "src/parsing/builder.py", l: "", d: "双路径收敛为 ParseStage 并章节还原落盘" },
+    ],
+    io: { in: "PDF 源文件、解析方式", out: "content.md、manifest.json、images/" },
+    adr: ["ADR-006", "ADR-015"] },
+  { id: "extract", layer: "engine", x: 276, y: 540, w: 200, h: 88,
+    title: "结构化抽取", sub: "按章 Map-Reduce · 缓存续跑 · 溯源",
+    badge: "src/extraction/",
+    resp: "按「第X章」递归切单元（无章节按段落打包，单元 ≤12000 字），逐单元调文本模型；单元结果落 extraction_parts/ 缓存，中断可续、输出截断自动二分重试、单单元失败隔离。Reduce 标量先到先得、列表去重、字典递归合并，最后关键字段与原文逐字核对，未核实项进 ungrounded_fields（只报告不清空）。",
+    files: [
+      { f: "src/extraction/extractor.py", l: "535-615", d: "run_extraction 主流程与落盘" },
+      { f: "src/extraction/extractor.py", l: "456-483", d: "ground_check 原文逐字溯源" },
+      { f: "src/extraction/schema.py", l: "", d: "宽容归一化：分值/中文布尔/近义词" },
+    ],
+    io: { in: "ParsedDocument", out: "extraction.json（含 ungrounded_fields）" },
+    adr: ["ADR-007", "ADR-009"] },
+  { id: "vector", layer: "engine", x: 506, y: 540, w: 200, h: 88,
+    title: "检索索引（RAG）", sub: "章节分块 · 幂等入库 · 降级不阻断",
+    badge: "src/vectorstore/",
+    resp: "有书签按章节分块、无书签按页兜底并跳过目录页（目标 450/硬上限 700/重叠 80 字）；嵌入经火山方舟 doubao-embedding-large，显式 float 编码。入库对比内容指纹只 upsert 变更片段并清理旧片段；共享 PersistentClient 单例 + 查询互斥锁规避 Chroma 租户错误，检索失败显式标记 degraded 返空列表。",
+    files: [
+      { f: "src/vectorstore/chunking.py", l: "18-22", d: "分块参数与片段结构" },
+      { f: "src/vectorstore/ingest.py", l: "76-134", d: "指纹幂等：added/updated/deleted/unchanged" },
+      { f: "src/vectorstore/retrieval.py", l: "16-54", d: "ChromaRetriever：锁、doc_id 过滤、降级标记" },
+    ],
+    io: { in: "ParsedDocument / 检索查询", out: "Chroma 片段、Top-K（默认 6）" },
+    adr: ["ADR-005", "ADR-007"],
+    b2: "W-3 多租户期评估 pgvector + RLS 替代 Chroma（D-5）。" },
+  { id: "writer", layer: "engine", x: 736, y: 540, w: 250, h: 88,
+    title: "多角色编写编排", sub: "Planner→Writer→Reviewer→Reviser",
+    badge: "src/bid_writer/graph.py · agents.py",
+    resp: "Planner 生成章节大纲（LLM 失败有确定性兜底），归一化去重、补格式条目、评分因素映射到正文章节、0–50 章截断；随后 ThreadPoolExecutor 按章节扇出（默认 3 并发），检索在扇出前串行完成。四角色都是职责固定的函数节点，不存在运行时自主决策。",
+    files: [
+      { f: "src/bid_writer/graph.py", l: "55-93", d: "前置检索 + 线程池扇出 + as_completed 聚合" },
+      { f: "src/bid_writer/agents.py", l: "46-65,330-393", d: "plan_sections 与 section_agent 循环" },
+      { f: "src/bid_writer/agents.py", l: "100-174", d: "确定性兜底大纲，0 章节不静默通过" },
+    ],
+    io: { in: "extraction.json + 投标人资料 + 参数", out: "SectionDraft 列表（含前后得分/修订次数）" },
+    adr: ["ADR-004", "ADR-009"],
+    b1: "ADR-004 已修订：原记录写 LangGraph，实际从未引入，按真实实现改为标准库线程池。" },
+  { id: "report", layer: "engine", x: 1016, y: 540, w: 230, h: 88,
+    title: "汇总、覆盖报告与 Word 导出", sub: "三层覆盖 · 规则检查 · 事实表",
+    badge: "src/bid_writer/assembly.py",
+    resp: "按 order 合并 Markdown；计算格式覆盖、评分因素三层覆盖（计划/正文/证据）、占位符与缺失资料；LLM 评分之外另跑确定性规则检查与事实表口径校验。python-docx 导出 Word，失败只写 warnings，不阻断 Markdown 与报告。",
+    files: [
+      { f: "src/bid_writer/assembly.py", l: "61-152", d: "build_report 覆盖统计与规则汇总" },
+      { f: "src/bid_writer/coverage.py", l: "", d: "三层覆盖纯确定性计算" },
+      { f: "src/bid_writer/docx_export.py", l: "", d: "Markdown → bid.docx" },
+    ],
+    io: { in: "SectionDraft 列表", out: "bid.md / bid.docx / report.json / facts.json" },
+    adr: ["ADR-009"] },
+
+  /* ---------- L5 存储 ---------- */
+  { id: "fs", layer: "store", x: 46, y: 706, w: 180, h: 74,
+    title: "文件系统 upload/", sub: "files · parsed · images · bids",
+    badge: "src/pipeline.py:31-35",
+    resp: "源文件保存为 <doc_id>_<安全文件名>.pdf；解析产物按 doc_id 分目录；每次编写生成独立时间戳目录不覆盖历史。文档库/历史列表靠扫描一级目录得到（损坏条目跳过），不依赖业务数据库。",
+    files: [
+      { f: "src/pipeline.py", l: "31-35,399-403", d: "目录锚定与 bid 时间戳目录" },
+      { f: "api/library.py", l: "89,235", d: "扫描 parsed/bids 一级目录" },
+    ],
+    io: { in: "各阶段产物", out: "预览/下载文件流" },
+    b1: "产物持久保存无自动清理；文档元数据未入库是一期刻意边界（Q-01）。",
+    b2: "二期文档/产物元数据入库；MinIO 对象存储暂缓（ADR-011）。" },
+  { id: "redis", layer: "store", x: 276, y: 706, w: 170, h: 74,
+    title: "Redis", sub: "DB0 队列标记·DB1 结果进度",
+    badge: "docker-compose.redis.yml",
+    resp: "DB0 承载 Celery 队列与 bidding:job 任务标记，DB1 承载结果后端与进度；compose 制品强制密码、仅绑定 127.0.0.1、AOF 持久化。结果默认 24 小时过期。",
+    files: [
+      { f: "src/config.py", l: "59-62", d: "broker/result 两个 DB 编号" },
+      { f: "deploy/docker-compose.redis.yml", l: "", d: "唯一容器化组件（ADR-014）" },
+    ],
+    io: { in: "入队/状态写入", out: "任务标记、AsyncResult" },
+    adr: ["ADR-003", "ADR-014"] },
+  { id: "chroma", layer: "store", x: 496, y: 706, w: 190, h: 74,
+    title: "ChromaDB 持久索引", sub: "cosine · 按文档类型两集合",
+    badge: "chroma_db/ · ingest.py:54",
+    resp: "进程内 PersistentClient 单例，目录 ./chroma_db；tender_document 与 tender_announcement 两个集合，片段 id 为 doc_id:index:04d，元数据带章节面包屑、页码与内容指纹。",
+    files: [
+      { f: "src/vectorstore/ingest.py", l: "20-23,54-73", d: "集合映射与双检锁单例" },
+      { f: "src/vectorstore/ingest.py", l: "137-164", d: "级联删除只扫真实存在的集合" },
+    ],
+    io: { in: "嵌入向量与元数据", out: "Top-K 相似片段" },
+    adr: ["ADR-005"],
+    b1: "嵌入式索引与进程绑定，uvicorn/worker 双进程并发写靠单例+锁约束，是不容器化应用的原因之一。" },
+  { id: "pg", layer: "store", x: 736, y: 706, w: 210, h: 74,
+    title: "PostgreSQL（增强能力）", sub: "task_history · bidder_profile",
+    badge: "src/db/models.py",
+    resp: "ADR-008 第一期接入的两张核心表：任务历史跨重启可查、投标人资料不再刷新即丢。DATABASE_URL 留空时整个持久化层静默降级；worker 线程走独立事件循环与独立 engine，避免 asyncpg 跨循环复用导致进程假死。",
+    files: [
+      { f: "src/db/models.py", l: "15-42", d: "两张表的字段与索引" },
+      { f: "src/db/session.py", l: "71-104", d: "run_isolated 独立循环写库" },
+      { f: "api/main.py", l: "20-27", d: "建表失败仅告警" },
+    ],
+    io: { in: "任务终态、资料 upsert", out: "历史列表、资料回填" },
+    adr: ["ADR-008"],
+    b1: "create_all 建表无 Alembic；首次表结构变更前必须先建迁移基线（roadmap t056）。" },
+  { id: "logs", layer: "store", x: 996, y: 706, h: 74, w: 238,
+    title: "JSONL 任务轨迹与指标", sub: "logs/jobs/<job_id>.jsonl",
+    badge: "src/observability.py",
+    resp: "job_scope 用 ContextVar 把任务上下文注入流水线，stage() 打点无需感知 job_id；每任务一份 JSONL，记录阶段起止耗时与终态异常。接口侧提供 /jobs/{id}/trace 与 /metrics 聚合（成功率、平均耗时、最近失败）。",
+    files: [
+      { f: "src/observability.py", l: "47-144", d: "JobTrace、job_scope、stage" },
+      { f: "src/observability.py", l: "218-282", d: "metrics 聚合最近 500 个任务" },
+    ],
+    io: { in: "阶段打点", out: "trace 视图、metrics 指标" } },
+
+  /* ---------- L6 外部服务 ---------- */
+  { id: "mineru", layer: "ext", x: 100, y: 850, w: 280, h: 72,
+    title: "MinerU 云端解析", sub: "版面/表格/扫描件 · 200 页分片",
+    badge: "parsing/mineru_client.py",
+    resp: "四个裸 httpx 调用经统一 RetryPolicy 包装：仅 429/5xx 与传输层异常可重试（默认 3 次、指数退避+抖动、合法 Retry-After 优先）；4xx 鉴权/参数错误与 2xx 业务错误立即失败。重试耗尽后 auto 模式仍降级本地 PyMuPDF。",
+    files: [
+      { f: "src/parsing/mineru_client.py", l: "", d: "批次申请/上传/轮询/下载全链路" },
+      { f: "src/config.py", l: "78-97", d: "超时、轮询、重试参数集" },
+    ],
+    io: { in: "PDF 分片", out: "content_list + 图片 zip" },
+    adr: ["ADR-006", "ADR-015"] },
+  { id: "deepseek", layer: "ext", x: 470, y: 850, w: 300, h: 72,
+    title: "DeepSeek 文本模型（火山方舟 Ark）", sub: "OpenAI 兼容端点 · 关闭思考链",
+    badge: "extraction/extractor.py:622",
+    resp: "抽取、策划、写作、评审、修订共用同一调用封装；json_mode 输出结构化结果，LLM_MAX_RETRIES（默认 2）显式配置 SDK 内置重试，温度 0、思考链禁用避免输出预算耗尽。",
+    files: [
+      { f: "src/extraction/extractor.py", l: "622-660", d: "DeepSeekModelCaller" },
+      { f: "src/config.py", l: "25-33", d: "模型、超时、重试配置" },
+    ],
+    io: { in: "角色提示词", out: "正文 / JSON 评分与意见" },
+    adr: ["ADR-007", "ADR-015"],
+    b1: "文本模型无自动替代，失败会导致任务失败或章节质量下降——与解析/检索的可降级性不同。" },
+  { id: "embed", layer: "ext", x: 860, y: 850, w: 280, h: 72,
+    title: "doubao-embedding 嵌入服务", sub: "2048 维 · float 编码 · 批 10",
+    badge: "vectorstore/embedding.py",
+    resp: "Chroma 自定义 EmbeddingFunction，内部按 EMBEDDING_BATCH_SIZE 分批、批间 sleep 规避 QPS 限流；显式 encoding_format=float 解决 OpenAI SDK 默认 base64 与方舟端点不兼容问题。SDK 重试默认 10 次。",
+    files: [
+      { f: "src/vectorstore/embedding.py", l: "16-67", d: "VolcengineEmbeddingFunction" },
+    ],
+    io: { in: "文本批次", out: "浮点向量" },
+    adr: ["ADR-007"],
+    b1: "嵌入不可用时入库失败或检索为空；写作可无检索继续但针对性下降。" },
+];
+
+/* 边：dir=bt 底→顶，lr 左→右，rl 右→左；dashed 表示异步/降级/兜底。
+   labelPos 为手工锚点，统一排布在层间空隙避免压住节点。 */
+const EDGES = [
+  { a: "spa", b: "fastapi", dir: "bt", label: "HTTP /api：提交 + 轮询（桌面/Web 共用）", labelPos: { x: 232, y: 202 } },
+  { a: "form", b: "fastapi", dir: "bt", dashed: true, label: "Web 形态能力降级：无 IPC，下载替代本地打开", labelPos: { x: 470, y: 224 } },
+  { a: "electron", b: "fs", dir: "bt", dashed: true, cross: true, label: "IPC 白名单，仅 upload/", labelPos: { x: 1060, y: 202 } },
+  { a: "fastapi", b: "routes", dir: "lr" },
+  { a: "routes", b: "schemas", dir: "lr", label: "Pydantic 校验", labelPos: { x: 725, y: 342 } },
+  { a: "routes", b: "dispatch", dir: "bt", label: "入队 / 查任务", labelPos: { x: 362, y: 348 } },
+  { a: "dispatch", b: "celery", dir: "lr", label: "TASK_BACKEND=celery", labelPos: { x: 170, y: 498 } },
+  { a: "dispatch", b: "local", dir: "lr", dashed: true, label: "local 兜底", labelPos: { x: 1181, y: 498 } },
+  { a: "celery", b: "worker", dir: "lr", label: "投递消费", labelPos: { x: 669, y: 498 } },
+  { a: "local", b: "worker", dir: "lr", dashed: true, label: "复用 run_* 核心", labelPos: { x: 917, y: 498 } },
+  { a: "worker", b: "parse", dir: "bt" },
+  { a: "worker", b: "extract", dir: "bt" },
+  { a: "worker", b: "vector", dir: "bt" },
+  { a: "worker", b: "writer", dir: "bt" },
+  { a: "vector", b: "writer", dir: "lr", label: "章节检索 Top-K", labelPos: { x: 330, y: 664 } },
+  { a: "parse", b: "mineru", dir: "bt", cross: true, label: "云端优先，失败回退", labelPos: { x: 170, y: 664 } },
+  { a: "extract", b: "deepseek", dir: "bt", cross: true, label: "单元 map 调用", labelPos: { x: 490, y: 664 } },
+  { a: "writer", b: "deepseek", dir: "bt", cross: true, label: "写作/评审/修订", labelPos: { x: 760, y: 664 } },
+  { a: "vector", b: "embed", dir: "bt", cross: true, label: "批量嵌入", labelPos: { x: 890, y: 664 } },
+  { a: "vector", b: "chroma", dir: "bt", label: "幂等入库" },
+  { a: "writer", b: "report", dir: "lr", label: "SectionDraft", labelPos: { x: 990, y: 644 } },
+  { a: "report", b: "fs", dir: "bt", label: "全部产物落盘 upload/", labelPos: { x: 1120, y: 664 } },
+  { a: "celery", b: "redis", dir: "bt", cross: true, label: "broker DB0 / 结果 DB1", labelPos: { x: 415, y: 498 } },
+  { a: "worker", b: "redis", dir: "bt", dashed: true, cross: true, label: "进度/结果", labelPos: { x: 583, y: 498 } },
+  { a: "worker", b: "pg", dir: "bt", cross: true, label: "历史/资料，可降级", labelPos: { x: 776, y: 498 } },
+  { a: "worker", b: "logs", dir: "bt", cross: true, label: "stage() 轨迹", labelPos: { x: 1063, y: 498 } },
+];
+
+/* ============================================================
+   二、端到端工作流 14 步（phase 索引 0-4）
+   ============================================================ */
+const PHASES = [
+  { name: "文档接入", layer: "front",  range: [0, 1] },
+  { name: "异步调度", layer: "task",   range: [2, 3] },
+  { name: "解析·抽取·索引", layer: "engine", range: [4, 6] },
+  { name: "编写编排", layer: "engine", range: [7, 10] },
+  { name: "汇总交付", layer: "store",  range: [11, 13] },
+];
+const STEPS = [
+  { phase: 0, title: "上传与前端校验",
+    text: "用户拖拽 PDF 后前端先做扩展名、非空、大小校验；请求可携带 extract 与 ingest 开关，决定本次任务跑到哪一阶段。",
+    evidence: [
+      { f: "api/routes.py", l: "118-156", d: "POST /api/parse 的服务端复核（含 PDF 文件头）" },
+      { f: "frontend/src/pages/UploadPage.tsx", l: "", d: "上传表单与解析方式选择（auto/cloud/local）" },
+    ] },
+  { phase: 0, title: "落盘、doc_id 与 202 入队",
+    text: "源文件存入 upload/files，对完整内容算 sha256 取前 16 位作为 doc_id——同文件重跑天然复用产物目录。接口写任务标记并入队后立即返回 202 与 job_id，请求线程不做任何重活。",
+    evidence: [
+      { f: "src/pipeline.py", l: "208-221", d: "sha256→doc_id 与安全文件名落盘" },
+      { f: "api/dispatch.py", l: "347-370", d: "submit_parse：uuid job_id 与入队" },
+    ] },
+  { phase: 1, title: "Worker 取任务",
+    text: "Celery 消费者取到 bidding.parse_document（local 模式则由线程池执行同一 run_parse_task）；每条进度消息进入 ProgressReporter，0.5 秒节流、只留最近 50 条，上报失败不影响主任务。",
+    evidence: [
+      { f: "src/tasks.py", l: "67-103", d: "run_parse_task：解析→抽取→索引串联" },
+      { f: "src/tasks.py", l: "28-54", d: "ProgressReporter 节流策略" },
+    ] },
+  { phase: 1, title: "状态回传与前端轮询",
+    text: "Worker 以 PROGRESS 状态写 Redis 结果后端；队列状态经 map_state 归一为 pending/running/succeeded/failed 四态。前端 App 层统一 poller 每 1.5 秒拉取全部在途任务，切页面不中断。",
+    evidence: [
+      { f: "api/jobs.py", l: "10-18", d: "map_state 四态映射，未知按 running" },
+      { f: "frontend/src/App.tsx", l: "231-276", d: "统一 poller 与在途锁" },
+    ] },
+  { phase: 2, title: "文档解析（云端优先 + 本地兜底）",
+    text: "先查缓存：manifest 已存在且非 force 直接复用。auto 模式走 MinerU 云端，超 200 页均衡分片；云端任何异常在唯一收口处回退 PyMuPDF 并写 warning。两条路径最终都做书签章节还原，落 content.md 与 manifest.json。",
+    evidence: [
+      { f: "src/pipeline.py", l: "172-192", d: "_do_parse 回退收口" },
+      { f: "src/pipeline.py", l: "214-216", d: "缓存复用判定" },
+      { f: "src/parsing/splitter.py", l: "", d: "plan_splits 分片计划" },
+    ] },
+  { phase: 2, title: "结构化抽取（Map-Reduce + 溯源）",
+    text: "按章递归切抽取单元，逐单元调模型并缓存到 extraction_parts/，中断可续跑；输出截断触发二分重试，单单元失败隔离。Reduce 合并后做原文逐字核对，无法核实的字段进 ungrounded_fields，只报告不清空。",
+    evidence: [
+      { f: "src/extraction/extractor.py", l: "566-587", d: "单元循环、缓存与失败隔离" },
+      { f: "src/extraction/extractor.py", l: "589-614", d: "merge、ground_check 与落盘" },
+    ] },
+  { phase: 2, title: "章节感知分块与幂等入库",
+    text: "有书签按章节分块、无书签按页兜底并跳过目录页；嵌入向量按批 10 条调用。入库先查同 doc_id 旧片段，比对内容指纹，只对新增/变更片段计费嵌入，再清理过期片段，返回四类计数。",
+    evidence: [
+      { f: "src/vectorstore/chunking.py", l: "18-22", d: "450/700/80 分块参数" },
+      { f: "src/vectorstore/ingest.py", l: "94-134", d: "指纹比对、upsert 与 stale 清理" },
+    ] },
+  { phase: 3, title: "编写任务提交与资料持久化",
+    text: "POST /api/bids 先校验 extraction.json 存在（缺失返 404，未抽取文档不能编写）；带公司名的资料先落 PostgreSQL 再入队，失败重试可还原原参数。",
+    evidence: [
+      { f: "api/routes.py", l: "259-286", d: "create_bid 校验链" },
+      { f: "api/dispatch.py", l: "373-402", d: "save_profile_sync 与 write_bid 入队" },
+    ] },
+  { phase: 3, title: "Planner 章节策划与归一化",
+    text: "LLM 生成大纲，整体失败回退确定性骨架（含服务类标书通用兜底，杜绝 0 章节静默通过）；归一化完成标题去重、补齐投标格式条目、评分因素映射到 generate 章节、按 0–50 截断并重编号。",
+    evidence: [
+      { f: "src/bid_writer/agents.py", l: "46-65", d: "plan_sections 三级兜底" },
+      { f: "src/bid_writer/agents.py", l: "239-316", d: "评分映射与截断规则" },
+    ] },
+  { phase: 3, title: "线程池章节扇出",
+    text: "检索在扇出前串行完成（占位章节跳过检索），共享检索器自带互斥锁；随后 ThreadPoolExecutor 按章节并发（默认 3），as_completed 在主线程聚合进度，worker 线程内不打进度消息。",
+    evidence: [
+      { f: "src/bid_writer/graph.py", l: "53-93", d: "前置检索与线程池扇出" },
+      { f: "src/config.py", l: "66-67", d: "top_k=6、max_concurrency=3" },
+    ] },
+  { phase: 3, title: "单章写作-评审-修订循环",
+    text: "Writer 生成正文，Reviewer 打分（评审失败按 0 分）；仅当分数低于阈值且修订次数未达上限才调 Reviser，每次修订重新评审，新稿得分不低于当前最佳才采纳。placeholder 章节不调模型，直接产出占位模板与 100 分。",
+    evidence: [
+      { f: "src/bid_writer/agents.py", l: "347-393", d: "section_agent 循环与采纳条件" },
+      { f: "src/bid_writer/agents.py", l: "396-416", d: "占位模板与评审 0 分降级" },
+    ] },
+  { phase: 4, title: "汇总、覆盖报告与事实校验",
+    text: "按 order 合并为带目录的 Markdown；报告给出格式覆盖、评分因素三层覆盖及逐层缺口、占位符清单、缺失资料；确定性规则检查与 FactLedger 事实口径校验和 LLM 评分分开输出，模型自评不能替代规则。",
+    evidence: [
+      { f: "src/bid_writer/assembly.py", l: "38-58", d: "assemble_markdown" },
+      { f: "src/bid_writer/assembly.py", l: "103-152", d: "三层覆盖、规则检查与报告装配" },
+    ] },
+  { phase: 4, title: "产物落盘与 Word 导出",
+    text: "写入独立时间戳目录 upload/bids/<doc_id>-<时间戳>/：bid.md、bid.docx、report.json、outline.json、facts.json 与 sections/。Word 导出失败只记 warning，Markdown 与报告不受影响。",
+    evidence: [
+      { f: "src/pipeline.py", l: "399-454", d: "产物目录、原子写 facts 与 docx 容错" },
+    ] },
+  { phase: 4, title: "交付、预览与人工迭代",
+    text: "前端轮询到终态后展示覆盖报告；下载走文件名白名单，桌面端经 IPC 白名单打开 Word。人工迭代仍走异步任务：supplement 补写未覆盖评分因素，rewrite 章节级重写（支持锁定），原地更新产物不新建目录。",
+    evidence: [
+      { f: "api/library.py", l: "289-294", d: "下载白名单" },
+      { f: "src/tasks.py", l: "179-257", d: "supplement_bid / rewrite_section" },
+      { f: "frontend/electron/main.cjs", l: "82-108", d: "IPC 打开与定位" },
+    ] },
+];
+
+/* ============================================================
+   三、ADR、二期路线与技术栈
+   ============================================================ */
+const ADRS = [
+  { id: "ADR-001", status: "accepted", title: "采用 Electron 桌面端",
+    text: "需要打开本地 Word、定位产物目录，纯浏览器只能下载；通过 preload 桥暴露受限能力，contextIsolation 隔离。",
+    alt: "备选：纯浏览器 Web；Tauri。" },
+  { id: "ADR-002", status: "accepted", title: "FastAPI + 前后端分离",
+    text: "Agent 业务全在后端，Web 只做交互；/api 前缀、Pydantic 契约、默认仅本机监听、无鉴权。",
+    alt: "备选：Flask；Django + DRF。" },
+  { id: "ADR-003", status: "accepted", title: "Celery + Redis 异步任务，local 兜底",
+    text: "解析/编写耗时数分钟不能阻塞请求；local 线程池模式让测试与无 Redis 环境零依赖运行，两后端任务视图一致。",
+    alt: "备选：进程内线程池为主；RQ / Dramatiq。代价：Windows 仅 solo 池，结果保留 24h。" },
+  { id: "ADR-004", status: "revised", title: "固定角色工作流 + 线程池扇出（取代 LangGraph 决策）",
+    text: "角色与跳转规则设计期固定、无运行时自主决策，标准库 ThreadPoolExecutor 即可；2026-11-06 按真实实现修订掉从未引入的 LangGraph 记录。",
+    alt: "备选：LangGraph StateGraph+Send；CrewAI/AutoGen。触发条件：复杂分支、人工中断恢复需求出现。" },
+  { id: "ADR-005", status: "accepted", title: "ChromaDB 嵌入式向量库",
+    text: "单机桌面场景要持久索引但不要独立向量服务；PersistentClient + cosine，并发写以共享单例和锁串行化。",
+    alt: "备选：FAISS；Milvus / Qdrant。" },
+  { id: "ADR-006", status: "accepted", title: "MinerU 云端 + PyMuPDF 本地兜底",
+    text: "复杂表格/扫描件云端质量高但依赖密钥配额；统一产物结构，auto 模式任何云端异常都可回退。",
+    alt: "备选：仅 PyMuPDF（版面能力弱）；仅 MinerU（无网不可用）。" },
+  { id: "ADR-007", status: "revised", title: "火山方舟双模型：DeepSeek + doubao-embedding",
+    text: "文本与嵌入需求不同，统一走 Ark 的 OpenAI 兼容端点；嵌入由智谱迁移至火山方舟，显式 float 编码解决 base64 不兼容。",
+    alt: "备选：单一模型；本地嵌入；智谱 embedding-3（早期方案）。" },
+  { id: "ADR-008", status: "accepted", title: "第一期接入 PostgreSQL（两张核心表）",
+    text: "解决资料刷新即丢与任务历史跨重启追溯；文档/产物元数据仍扫描磁盘。URL 留空即静默降级，首期 create_all 建表。",
+    alt: "备选：SQLite（并发写弱、与 asyncpg 栈不一致）。表结构冻结至 Alembic 基线建立。" },
+  { id: "ADR-009", status: "accepted", title: "合规约束：不编造、不自动报价",
+    text: "缺失资料统一【待填写：字段名】占位，报价/清单只生成结构化占位；输出定位为需人工核对的草稿。",
+    alt: "备选：自动补全（否决）。" },
+  { id: "ADR-011", status: "deferred", title: "不接 MinIO，产物存本地磁盘",
+    text: "一期单机演示态本地卷足够；对象存储列入二期。",
+    alt: "触发：多机部署或水平扩展。" },
+  { id: "ADR-012", status: "deferred", title: "不接 Nginx，单机开发态部署",
+    text: "FastAPI 单端口同时提供 API 与前端 dist；生产反代留二期。",
+    alt: "触发：公网部署、TLS 与多实例。" },
+  { id: "ADR-013", status: "deferred", title: "不支持多文档项目聚合",
+    text: "一期 doc_id 对应单份招标文件；多文档/补遗版本优先级是 W-2 主题。",
+    alt: "前置：W-1 评测基线冻结。" },
+  { id: "ADR-014", status: "accepted", title: "应用不容器化，仅 Redis 跑容器",
+    text: "Chroma 进程内单例的双进程写风险、本地卷锚定、uvicorn/worker 双生命周期使应用容器化收益不足；Redis 有 compose 版本化制品。",
+    alt: "完整容器化方案见 docs/containerization-feasibility.md，二期重评。" },
+  { id: "ADR-015", status: "accepted", title: "外部调用重试分层",
+    text: "文本 LLM 复用 SDK 内置重试并显式配置次数；MinerU 自建 RetryPolicy 做可重试分类与退避，零新增依赖，退避序列可注入测试。",
+    alt: "否决自建 RetryingCaller：与 SDK 双层重试会放大退避时长。" },
+];
+const ROADMAP = [
+  { w: "W-0 工程卫生收口", d: "行尾规范化、uv.lock 镜像恢复、时间戳/防碰撞/分页上限三则代码卫生（t050–t051），为后续工作提供可审计基线。" },
+  { w: "W-1 真实效果评测基线（最高优先级）", d: "3–5 份脱敏真实 PDF + gold 标注；抽取字段级 P/R/F1、编写层自动指标 + 人工 rubric 双轨；eval runner 增加真实 caller 模式但不进 CI（t052–t055）。" },
+  { w: "W-2 多文档项目聚合", d: "项目实体 + 跨文档检索 + 补遗条款版本优先级；硬前置是 t056 Alembic 基线，且先扩评测样本再动代码。" },
+  { w: "W-3 隔离与多租户", d: "安全主体、强制归属过滤、pgvector + RLS 选型 ADR；共享 API_TOKEN 替换为标准认证件，ADR 方案文档优先于实现。" },
+];
+const TECH = ["Python 3.12", "FastAPI 0.143", "Pydantic v2", "Celery 5.6", "Redis 7（服务端）", "redis-py 8（客户端）", "ChromaDB 1.5", "SQLAlchemy 2.0 + asyncpg", "PyMuPDF", "python-docx", "openai SDK", "httpx", "uvicorn", "React 19", "TypeScript 7", "Vite 8", "Tailwind 4", "Electron 44", "electron-builder", "Vitest", "pytest"];
+
+
+/* ============================================================
+   四、架构图 SVG 渲染
+   ============================================================ */
+const NS = "http://www.w3.org/2000/svg";
+const svgEl = document.getElementById("archSvg");
+const nodeById = Object.fromEntries(NODES.map(n => [n.id, n]));
+const hiddenLayers = new Set();
+const edgeRefs = [];   // {path, labelG, edge}
+const nodeRefs = {};   // id -> {g, rect, node}
+let selectedNodeId = null;
+let litNodeIds = new Set();
+let litEdgeKeys = new Set();
+
+function cssVar(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+function layerColor(layerId) { return cssVar("--c-" + layerId); }
+function layerTint(layerId) { return cssVar("--t-" + layerId); }
+
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "text") e.textContent = v; else e.setAttribute(k, v);
+  }
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function renderBandsAndChips() {
+  /* 箭头定义：常规灰与高亮墨色两档，路径终点即目标节点边界 */
+  const defs = el("defs", {}, svgEl);
+  for (const [mid, fill] of [["arrow", cssVar("--faint")], ["arrow-lit", cssVar("--ink")]]) {
+    const marker = el("marker", { id: mid, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
+    el("path", { d: "M 0 0 L 10 5 L 0 10 z", fill }, marker);
+  }
+  const chipRow = document.getElementById("layerChips");
+  for (const layer of LAYERS) {
+    const b = BANDS.find(x => x.layer === layer.id);
+    const g = el("g", { class: "band-g" }, svgEl);
+    el("rect", { class: "band", x: b.x, y: b.y, width: b.w, height: b.h, fill: layerTint(layer.id), stroke: cssVar("--hairline") }, g);
+    el("text", { class: "band-tag", x: b.x + 14, y: b.y + 20, fill: layerColor(layer.id) }, g).textContent = b.tag;
+    el("text", { class: "band-label", x: b.x + 42, y: b.y + 20, fill: cssVar("--ink") }, g).textContent = layer.name;
+
+    const chip = document.createElement("button");
+    chip.className = "chip";
+    chip.dataset.layer = layer.id;
+    chip.innerHTML = `<span class="dot" style="background:${layerColor(layer.id)}"></span>${layer.name}`;
+    chip.addEventListener("click", () => {
+      if (hiddenLayers.has(layer.id)) hiddenLayers.delete(layer.id); else hiddenLayers.add(layer.id);
+      chip.classList.toggle("off");
+      applyVisibility();
+    });
+    chipRow.appendChild(chip);
+  }
+  const note = document.createElement("span");
+  note.className = "legend-note";
+  note.textContent = "点击色块可隐藏/显示整层 · 点击节点查看代码证据 · 半透明边为跨层连线，从中间节点下方穿过";
+  chipRow.appendChild(note);
+}
+
+function nodeCenter(n, side) {
+  if (side === "top")    return { x: n.x + n.w / 2, y: n.y };
+  if (side === "bottom") return { x: n.x + n.w / 2, y: n.y + n.h };
+  if (side === "left")   return { x: n.x, y: n.y + n.h / 2 };
+  return { x: n.x + n.w, y: n.y + n.h / 2 }; // right
+}
+
+function renderEdges() {
+  const edgeLayer = el("g", { id: "edgeLayer" }, svgEl);
+  const labelLayer = el("g", { id: "labelLayer" }, svgEl);
+  for (const edge of EDGES) {
+    const a = nodeById[edge.a], b = nodeById[edge.b];
+    let d = "", mid;
+    if (edge.dir === "bt") {           // b 在下方，向上指向 a
+      const p1 = nodeCenter(b, "top"), p2 = nodeCenter(a, "bottom");
+      const my = (p1.y + p2.y) / 2;
+      d = `M ${p1.x} ${p1.y} L ${p1.x} ${my} L ${p2.x} ${my} L ${p2.x} ${p2.y}`;
+      mid = { x: (p1.x + p2.x) / 2, y: my };
+    } else {                           // 同层左右
+      const p1 = nodeCenter(a, "right"), p2 = nodeCenter(b, "left");
+      const mx = (p1.x + p2.x) / 2;
+      d = `M ${p1.x} ${p1.y} L ${mx} ${p1.y} L ${mx} ${p2.y} L ${p2.x} ${p2.y}`;
+      mid = { x: mx, y: (p1.y + p2.y) / 2 };
+    }
+    const path = el("path", { class: "edge" + (edge.dashed ? " dashed" : "") + (edge.cross ? " cross" : ""), d, stroke: cssVar("--faint"), "marker-end": "url(#arrow)" }, edgeLayer);
+    path.dataset.a = edge.a; path.dataset.b = edge.b;
+    let labelG = null;
+    if (edge.label) {
+      const lx = edge.labelPos ? edge.labelPos.x : mid.x;
+      const ly = edge.labelPos ? edge.labelPos.y : mid.y;
+      labelG = el("g", { class: "elabel" }, labelLayer);
+      const txt = el("text", { x: lx, y: ly - 2, "text-anchor": "middle", fill: cssVar("--muted") }, labelG);
+      txt.textContent = edge.label;
+      const w = Math.max(44, edge.label.length * 11 + 12);
+      const rect = el("rect", { x: lx - w / 2, y: ly - 15, width: w, height: 19 }, labelG);
+      labelG.insertBefore(rect, txt);
+      labelG.dataset.a = edge.a; labelG.dataset.b = edge.b;
+    }
+    edgeRefs.push({ path, labelG, edge });
+  }
+}
+
+function renderNodes() {
+  const nodeLayer = el("g", { id: "nodeLayer" }, svgEl);
+  for (const n of NODES) {
+    const color = layerColor(n.layer);
+    const g = el("g", { class: "node", "data-id": n.id }, nodeLayer);
+    g.style.cursor = "pointer";
+    g.setAttribute("tabindex", "-1");   /* 抽屉关闭后焦点可回到触发节点 */
+    const rect = el("rect", {
+      class: "body", x: n.x, y: n.y, width: n.w, height: n.h, rx: 9,
+      fill: layerTint(n.layer), stroke: color,
+    }, g);
+    el("text", { class: "title", x: n.x + 13, y: n.y + 25, fill: cssVar("--ink") }, g).textContent = n.title;
+    el("text", { class: "sub", x: n.x + 13, y: n.y + 44, fill: cssVar("--ink-soft") }, g).textContent = n.sub;
+    if (n.badge) el("text", { class: "badge", x: n.x + 13, y: n.y + n.h - 11, fill: color }, g).textContent = n.badge;
+    g.addEventListener("click", () => openDrawer(n.id));
+    nodeRefs[n.id] = { g, rect, node: n };
+  }
+}
+
+function applyVisibility() {
+  for (const n of NODES) {
+    const ref = nodeRefs[n.id];
+    const hide = hiddenLayers.has(n.layer);
+    ref.g.classList.toggle("dimmed", hide);
+  }
+  for (const { path, labelG, edge } of edgeRefs) {
+    const hide = hiddenLayers.has(nodeById[edge.a].layer) || hiddenLayers.has(nodeById[edge.b].layer);
+    path.classList.toggle("dimmed", hide);
+    if (labelG) labelG.classList.toggle("dimmed", hide);
+  }
+  document.querySelectorAll(".band-g").forEach((g, i) => {
+    g.classList.toggle("dimmed", hiddenLayers.has(BANDS[i].layer));
+  });
+}
+
+/* 高亮与某节点相连的链路 */
+function lightNode(nodeId) {
+  litNodeIds = new Set([nodeId]);
+  litEdgeKeys = new Set();
+  for (const e of EDGES) {
+    if (e.a === nodeId || e.b === nodeId) {
+      litNodeIds.add(e.a); litNodeIds.add(e.b);
+      litEdgeKeys.add(e.a + ">" + e.b);
+    }
+  }
+  for (const id of Object.keys(nodeRefs)) {
+    nodeRefs[id].g.style.opacity = litNodeIds.has(id) ? "" : ".25";
+  }
+  for (const { path, labelG, edge } of edgeRefs) {
+    const key = edge.a + ">" + edge.b;
+    const on = litEdgeKeys.has(key);
+    path.classList.toggle("lit", on);
+    path.setAttribute("marker-end", on ? "url(#arrow-lit)" : "url(#arrow)");
+    if (labelG) labelG.classList.toggle("lit", on);
+    if (!litEdgeKeys.has(key)) path.style.opacity = "";
+  }
+}
+function clearLight() {
+  litNodeIds = new Set(); litEdgeKeys = new Set();
+  for (const id of Object.keys(nodeRefs)) nodeRefs[id].g.style.opacity = "";
+  for (const { path, labelG } of edgeRefs) {
+    path.classList.remove("lit");
+    path.setAttribute("marker-end", "url(#arrow)");
+    if (labelG) labelG.classList.remove("lit");
+  }
+  applyVisibility();
+}
+
+/* ============================================================
+   五、详情抽屉
+   ============================================================ */
+const drawer = document.getElementById("drawer");
+const mask = document.getElementById("drawerMask");
+const drawerClose = document.getElementById("drawerClose");
+let drawerLastFocused = null;
+function drawerFocusables() {
+  return [...drawer.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+    .filter(el => !el.disabled && el.offsetParent !== null);
+}
+function openDrawer(nodeId) {
+  const n = nodeById[nodeId];
+  if (!n) return;
+  selectedNodeId = nodeId;
+  const layer = LAYER_OF[n.layer];
+  const head = document.getElementById("dLayer");
+  head.style.background = layerTint(n.layer); head.style.color = layerColor(n.layer);
+  head.querySelector(".dot").style.background = layerColor(n.layer);
+  document.getElementById("dLayerName").textContent = layer.name;
+  document.getElementById("dTitle").textContent = n.title;
+
+  let html = `<div class="dsec"><h4>职责</h4><p>${n.resp}</p></div>`;
+  if (n.io) {
+    html += `<div class="dsec"><h4>输入 / 输出</h4><div class="io-grid">
+      <span class="k">输入</span><span class="v">${n.io.in}</span>
+      <span class="k">输出</span><span class="v">${n.io.out}</span></div></div>`;
+  }
+  html += `<div class="dsec"><h4>代码证据（main 分支）</h4>`;
+  for (const c of n.files) {
+    html += `<div class="codechip"><span class="f">${c.f}</span>${c.l ? `:<span class="n">${c.l}</span>` : ""}<span class="d">${c.d}</span></div>`;
+  }
+  html += `</div>`;
+  if (n.adr && n.adr.length) {
+    html += `<div class="dsec"><h4>关联架构决策</h4><div>${n.adr.map(a => `<span class="adrchip">${a}</span>`).join("")}</div></div>`;
+  }
+  if (n.b1) html += `<div class="dsec"><h4>一期取舍 / 设计约束</h4><div class="boundary">${n.b1}</div></div>`;
+  if (n.b2) html += `<div class="dsec"><h4>二期演进</h4><div class="boundary future">${n.b2}</div></div>`;
+  document.getElementById("drawerBody").innerHTML = html;
+
+  drawerLastFocused = document.activeElement;
+  document.body.style.overflow = "hidden";   /* 打开期间锁定背景滚动 */
+  drawer.classList.add("open"); mask.classList.add("open");
+  drawer.setAttribute("aria-hidden", "false");
+  lightNode(nodeId);
+  drawerClose.focus();                        /* 焦点移入抽屉 */
+}
+function closeDrawer() {
+  drawer.classList.remove("open"); mask.classList.remove("open");
+  drawer.setAttribute("aria-hidden", "true");
+  document.body.style.overflow = "";
+  selectedNodeId = null;
+  clearLight();
+  /* 焦点回到触发节点（SVG g 已设 tabindex=-1） */
+  if (drawerLastFocused && typeof drawerLastFocused.focus === "function") {
+    try { drawerLastFocused.focus({ preventScroll: true }); } catch (_) { drawerLastFocused.focus(); }
+  }
+  drawerLastFocused = null;
+}
+drawerClose.addEventListener("click", closeDrawer);
+mask.addEventListener("click", closeDrawer);
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+/* focus trap：Tab/Shift+Tab 在抽屉内循环，不落到背景页 */
+drawer.addEventListener("keydown", e => {
+  if (e.key !== "Tab") return;
+  const f = drawerFocusables();
+  if (!f.length) { e.preventDefault(); return; }
+  const first = f[0], last = f[f.length - 1];
+  const inside = drawer.contains(document.activeElement);
+  if (e.shiftKey && (!inside || document.activeElement === first)) {
+    e.preventDefault(); last.focus();
+  } else if (!e.shiftKey && (!inside || document.activeElement === last)) {
+    e.preventDefault(); first.focus();
+  }
+});
+
+/* ============================================================
+   六、全局搜索（架构节点 + 流程步骤 + ADR 卡片）
+   ============================================================ */
+const searchInput = document.getElementById("searchInput");
+const searchHint = document.getElementById("searchHint");
+const VIEW_NAMES = { arch: "架构总览", flow: "端到端工作流", adr: "ADR 决策录与二期路线", deep: "工程深度" };
+function currentView() {
+  return document.querySelector(".tab.active").dataset.view;
+}
+function runSearch() {
+  const q = searchInput.value.trim().toLowerCase();
+  document.querySelectorAll(".step-card").forEach(c => c.classList.remove("search-hit"));
+  document.querySelectorAll(".adr-card").forEach(c => c.classList.remove("search-hit"));
+  document.querySelectorAll(".deep-card").forEach(c => c.classList.remove("search-hit"));
+  for (const id of Object.keys(nodeRefs)) nodeRefs[id].g.classList.remove("search-hit");
+  searchHint.hidden = true;
+  searchHint.innerHTML = "";
+  if (!q) {
+    /* 抽屉打开时恢复其链路高亮，否则回到无高亮态 */
+    if (selectedNodeId) lightNode(selectedNodeId); else clearLight();
+    return;
+  }
+
+  const nodeHits = NODES.filter(n =>
+    JSON.stringify(n).toLowerCase().includes(q)
+  ).map(n => n.id);
+  /* 所有命中节点都加 search-hit，不调用 lightNode、不压暗未命中节点 */
+  nodeHits.forEach(id => nodeRefs[id].g.classList.add("search-hit"));
+
+  const stepCards = [...document.querySelectorAll(".step-card")];
+  const adrCards = [...document.querySelectorAll(".adr-card")];
+  const deepCards = [...document.querySelectorAll(".deep-card")];
+  stepCards.forEach(c => { if (c.textContent.toLowerCase().includes(q)) c.classList.add("search-hit"); });
+  adrCards.forEach(c => { if (c.textContent.toLowerCase().includes(q)) c.classList.add("search-hit"); });
+  deepCards.forEach(c => { if (c.textContent.toLowerCase().includes(q)) c.classList.add("search-hit"); });
+
+  const counts = {
+    arch: nodeHits.length,
+    flow: stepCards.filter(c => c.classList.contains("search-hit")).length,
+    adr: adrCards.filter(c => c.classList.contains("search-hit")).length,
+    deep: deepCards.filter(c => c.classList.contains("search-hit")).length,
+  };
+  const total = counts.arch + counts.flow + counts.adr;
+  if (!total) {
+    const span = document.createElement("span");
+    span.className = "sh-empty";
+    span.textContent = "无匹配结果";
+    searchHint.appendChild(span);
+    searchHint.hidden = false;
+    return;
+  }
+  /* 非当前 Tab 的命中：给出可点击的切页提示 */
+  for (const view of ["arch", "flow", "adr", "deep"]) {
+    if (view === currentView() || counts[view] === 0) continue;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "sh-btn";
+    btn.textContent = `${counts[view]} 个结果在「${VIEW_NAMES[view]}」页，点击切换`;
+    btn.addEventListener("click", () => {
+      document.querySelector(`.tab[data-view="${view}"]`).click();
+      runSearch();
+    });
+    searchHint.appendChild(btn);
+  }
+  searchHint.hidden = searchHint.children.length === 0;
+}
+searchInput.addEventListener("input", runSearch);
+
+/* ============================================================
+   七、端到端工作流：阶段轨、步骤卡、播放器
+   ============================================================ */
+const flowGrid = document.getElementById("flowGrid");
+const phaseRail = document.getElementById("phaseRail");
+let currentStep = -1;
+let playTimer = null;
+
+PHASES.forEach((p, i) => {
+  const d = document.createElement("div");
+  d.className = "phase";
+  d.dataset.phase = i;
+  d.innerHTML = `<span class="pn">P${i + 1}</span>${p.name}`;
+  d.style.borderTop = `3px solid ${layerColor(p.layer)}`;
+  phaseRail.appendChild(d);
+});
+
+STEPS.forEach((s, i) => {
+  const card = document.createElement("div");
+  card.className = "step-card";
+  card.dataset.idx = i;
+  card.innerHTML = `
+    <span class="lane-dot" style="background:${layerColor(PHASES[s.phase].layer)}"></span>
+    <span class="sn" style="color:${layerColor(PHASES[s.phase].layer)}">STEP ${String(i + 1).padStart(2, "0")}</span>
+    <h4>${s.title}</h4><p>${s.text}</p>`;
+  card.addEventListener("click", () => { stopPlay(); goStep(i); });
+  flowGrid.appendChild(card);
+});
+
+function evidenceHtml(list) {
+  return list.map(c =>
+    `<div class="codechip"><span class="f">${c.f}</span>${c.l ? `:<span class="n">${c.l}</span>` : ""}<span class="d">${c.d}</span></div>`
+  ).join("");
+}
+
+function goStep(i) {
+  if (i < 0 || i >= STEPS.length) return;
+  currentStep = i;
+  const s = STEPS[i];
+  const layer = LAYER_OF[PHASES[s.phase].layer];
+
+  document.querySelectorAll(".step-card").forEach(c => {
+    const idx = Number(c.dataset.idx);
+    c.classList.toggle("active", idx === i);
+    c.classList.toggle("done", idx < i);
+  });
+  document.querySelectorAll(".phase").forEach((p, pi) => {
+    const r = PHASES[pi].range;
+    p.classList.toggle("active", pi === s.phase);
+    p.classList.toggle("done", i > r[1]);
+    if (pi === s.phase) p.style.background = layerColor(PHASES[pi].layer);
+    else p.style.background = "";
+    if (pi === s.phase) p.style.color = "#fff";
+    else p.style.color = "";
+  });
+
+  const tag = document.getElementById("narrateTag");
+  tag.textContent = layer.name;
+  tag.style.background = layerTint(layer.id); tag.style.color = layerColor(layer.id);
+  document.getElementById("narrateName").textContent = `${i + 1}. ${s.title}`;
+  document.getElementById("narrateText").textContent = s.text;
+  document.getElementById("narrateEvidence").innerHTML = evidenceHtml(s.evidence);
+  document.getElementById("stepCounter").textContent = `${i + 1} / ${STEPS.length}`;
+  document.getElementById("progressFill").style.width = `${((i + 1) / STEPS.length) * 100}%`;
+}
+
+function stopPlay() {
+  if (playTimer) { clearInterval(playTimer); playTimer = null; }
+  document.getElementById("btnPlay").textContent = "播放";
+}
+function togglePlay() {
+  if (playTimer) { stopPlay(); return; }
+  if (currentStep >= STEPS.length - 1) goStep(0);
+  document.getElementById("btnPlay").textContent = "暂停";
+  playTimer = setInterval(() => {
+    if (currentStep >= STEPS.length - 1) { stopPlay(); return; }
+    goStep(currentStep + 1);
+  }, 2600);
+}
+document.getElementById("btnPlay").addEventListener("click", togglePlay);
+document.getElementById("btnNext").addEventListener("click", () => { stopPlay(); goStep(Math.min(currentStep + 1, STEPS.length - 1)); });
+document.getElementById("btnPrev").addEventListener("click", () => { stopPlay(); goStep(Math.max(currentStep - 1, 0)); });
+document.getElementById("btnReset").addEventListener("click", () => {
+  stopPlay(); currentStep = -1;
+  document.querySelectorAll(".step-card,.phase").forEach(c => c.classList.remove("active", "done"));
+  document.querySelectorAll(".phase").forEach(p => { p.style.background = ""; p.style.color = ""; });
+  document.getElementById("narrateTag").textContent = "";
+  document.getElementById("narrateName").textContent = "选择一个步骤查看说明";
+  document.getElementById("narrateText").textContent = "点击上方步骤卡片，或按播放键从第一步开始。";
+  document.getElementById("narrateEvidence").innerHTML = "";
+  document.getElementById("stepCounter").textContent = `— / ${STEPS.length}`;
+  document.getElementById("progressFill").style.width = "0";
+});
+goStep(0);
+
+/* ============================================================
+   八、两张状态机小图（纯 SVG）
+   ============================================================ */
+function miniBox(svg, x, y, w, h, label, fill, stroke, sub) {
+  el("rect", { x, y, width: w, height: h, rx: 9, fill, stroke, "stroke-width": 1.6 }, svg);
+  const t = el("text", { x: x + w / 2, y: y + (sub ? h / 2 - 4 : h / 2 + 5), "text-anchor": "middle", "font-size": 13, "font-weight": 700, fill: cssVar("--ink") }, svg);
+  t.textContent = label;
+  if (sub) {
+    const t2 = el("text", { x: x + w / 2, y: y + h / 2 + 14, "text-anchor": "middle", "font-size": 10.5, fill: cssVar("--muted") }, svg);
+    t2.textContent = sub;
+  }
+}
+/* 每张 mini SVG 内建箭头 marker：与主架构图 #arrow 同形同色，marker 尖落在路径终点 */
+function miniMarker(svg) {
+  const defs = el("defs", {}, svg);
+  const marker = el("marker", { id: svg.id + "-arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, defs);
+  el("path", { d: "M 0 0 L 10 5 L 0 10 z", fill: cssVar("--faint") }, marker);
+}
+/* 混合中英文标签宽度估算：全角 11、半角 6.2，避免标签药丸过宽 */
+function miniLabelWidth(s) {
+  let w = 12;
+  for (const ch of s) w += ch.codePointAt(0) > 0x2e7f ? 11 : 6.2;
+  return w;
+}
+function arrow(svg, d, label, dashed, labelPos) {
+  el("path", { d, fill: "none", stroke: cssVar("--faint"), "stroke-width": 1.6, "stroke-dasharray": dashed ? "5 4" : "", "marker-end": "url(#" + svg.id + "-arrow)" }, svg);
+  if (label) {
+    const nums = d.match(/-?\d+(\.\d+)?/g).map(Number);
+    const lx = labelPos ? labelPos.x : nums[nums.length - 2];
+    const ly = labelPos ? labelPos.y : nums[nums.length - 1];
+    const g = el("g", {}, svg);
+    const w = miniLabelWidth(label);
+    el("rect", { x: lx - w / 2, y: ly - 24, width: w, height: 17, rx: 4, fill: "#fff", stroke: cssVar("--hairline-soft") }, g);
+    el("text", { x: lx, y: ly - 11, "text-anchor": "middle", "font-size": 10.5, fill: cssVar("--muted") }, g).textContent = label;
+  }
+}
+
+/* 状态机 1：任务四态 */
+(function renderStateMachine() {
+  const svg = document.getElementById("miniState");
+  miniMarker(svg);
+  const C = { pending: [cssVar("--t-task"), cssVar("--c-task")], running: [cssVar("--t-front"), cssVar("--c-front")], ok: [cssVar("--t-store"), cssVar("--c-store")], fail: [cssVar("--t-ext"), cssVar("--c-ext")] };
+  miniBox(svg, 30, 90, 100, 56, "pending", ...C.pending, "PENDING/RECEIVED");
+  miniBox(svg, 200, 90, 100, 56, "running", ...C.running, "STARTED/PROGRESS");
+  miniBox(svg, 380, 30, 110, 52, "succeeded", ...C.ok, "SUCCESS");
+  miniBox(svg, 380, 160, 110, 52, "failed", ...C.fail, "FAILURE/REVOKED");
+  /* 路径终点统一停在节点边框外 2px，箭头尖不扎进矩形；标签药丸显式放在层间空白区，不压节点 */
+  arrow(svg, "M 132 118 L 198 118", "worker 取任务", false, { x: 165, y: 82 });
+  arrow(svg, "M 302 105 L 378 66", "任务完成", false, { x: 340, y: 66 });
+  arrow(svg, "M 302 132 L 378 181", "异常/超时", false, { x: 340, y: 206 });
+  /* PROGRESS 不是状态迁移：api/jobs.py 的 map_state 把 PROGRESS 归一为 running，画 running 自环 */
+  arrow(svg, "M 232 90 C 230 58, 270 58, 268 88", "PROGRESS 进度上报", true, { x: 250, y: 50 });
+  el("text", { x: 280, y: 228, "text-anchor": "middle", "font-size": 11, fill: cssVar("--muted") }, svg)
+    .textContent = "PROGRESS 经 map_state 归一为 running，不产生状态迁移；未知状态一律按 running";
+  el("text", { x: 280, y: 243, "text-anchor": "middle", "font-size": 11, fill: cssVar("--muted") }, svg)
+    .textContent = "worker 未启动时任务停留 pending，不会自动失败";
+})();
+
+/* 状态机 2：章节写作循环 */
+(function renderLoop() {
+  const svg = document.getElementById("miniLoop");
+  miniMarker(svg);
+  miniBox(svg, 20, 100, 96, 54, "章节计划", cssVar("--t-neutral"), cssVar("--c-neutral"));
+  miniBox(svg, 160, 30, 104, 52, "Writer 写作", cssVar("--t-front"), cssVar("--c-front"), "检索 Top-K 后生成");
+  miniBox(svg, 310, 30, 104, 52, "Reviewer 评审", cssVar("--t-task"), cssVar("--c-task"), "打分/问题/建议");
+  miniBox(svg, 160, 160, 104, 52, "Reviser 修订", cssVar("--t-engine"), cssVar("--c-engine"), "携带证据与意见");
+  miniBox(svg, 450, 100, 92, 54, "SectionDraft", cssVar("--t-store"), cssVar("--c-store"), "前后得分/修订数");
+  arrow(svg, "M 118 118 L 158 62", "generate", false, { x: 125, y: 50 });
+  arrow(svg, "M 266 56 L 308 56", "");
+  arrow(svg, "M 362 84 L 362 110 L 264 110 L 238 158", "低分·次数未满→修订", false, { x: 320, y: 140 });
+  arrow(svg, "M 212 158 L 212 84", "重新评审", false, { x: 250, y: 112 });
+  arrow(svg, "M 416 56 L 448 105", "达标/次数耗尽", false, { x: 380, y: 180 });
+  /* placeholder 兜底路径走节点下方独立通道（y224），不穿越任何节点框；标签放在通道上方空白区 */
+  arrow(svg, "M 68 156 L 68 224 L 496 224 L 496 156", "placeholder：直接 100 分", true, { x: 357, y: 227 });
+  el("text", { x: 280, y: 240, "text-anchor": "middle", "font-size": 11, fill: cssVar("--muted") }, svg)
+    .textContent = "采纳条件：新稿得分 ≥ 当前最佳（修订不降分）；revisions 记尝试次数而非采纳次数";
+})();
+
+/* ============================================================
+   九、ADR 卡片、路线图、技术栈渲染
+   ============================================================ */
+const STATUS_TEXT = { accepted: "已接受", deferred: "暂缓/二期", revised: "已修订" };
+(function renderAdr() {
+  const grid = document.getElementById("adrGrid");
+  for (const a of ADRS) {
+    const card = document.createElement("div");
+    card.className = "adr-card " + a.status;
+    card.innerHTML = `
+      <div class="ah"><span class="aid">${a.id}</span><span class="status-pill ${a.status}">${STATUS_TEXT[a.status]}</span></div>
+      <h4>${a.title}</h4><p>${a.text}</p>
+      <p class="alt"><b>备选与代价：</b>${a.alt}</p>`;
+    grid.appendChild(card);
+  }
+  const road = document.getElementById("roadWrap");
+  ROADMAP.forEach((r, i) => {
+    const item = document.createElement("div");
+    item.className = "road-item";
+    item.innerHTML = `<h4>${r.w}</h4><p>${r.d}</p>`;
+    road.appendChild(item);
+  });
+  const chips = document.getElementById("techChips");
+  TECH.forEach(t => {
+    const c = document.createElement("span");
+    c.className = "tech-chip"; c.textContent = t;
+    chips.appendChild(c);
+  });
+})();
+
+/* ============================================================
+   九点五、工程深度：安全防线、降级矩阵、API 全景、关键常量
+   ============================================================ */
+const SECURITY_CARDS = [
+  { t: "IPC 能力白名单", d: "preload 经 contextBridge 只暴露 openPath / showItemInFolder 两个受限方法；contextIsolation=true、nodeIntegration=false，渲染进程拿不到任何 Node 能力。", ev: "electron/preload.cjs:4-7 · electron/main.cjs:24-28" },
+  { t: "路径穿越防护", d: "resolveAllowed 用 path.relative 校验目标必须位于 upload/ 白名单根目录内，越界、跨盘符、不存在一律拒绝，从根上杜绝 ../ 穿越。", ev: "electron/main.cjs:39-53" },
+  { t: "下载 Origin 白名单", d: "isTrustedUrl 只接受 http(s) 绝对 URL 且 origin 精确相等，默认仅放行 localhost:8001 与 127.0.0.1:8001，防止渲染进程被注入后把桌面端当 SSRF 跳板。", ev: "electron/trust.cjs:11-14,61-71" },
+  { t: "产物下载白名单", d: "文件名限定 bid.md、bid.docx、report.json、outline.json、facts.json 五个；bid_id 正则校验 + is_relative_to 目录归属校验，违例统一 404。", ev: "api/library.py:35,291-297" },
+  { t: "可选 API Token", d: "配置 api_token 后 /api 必须携带 X-API-Token 头或 ?token= 参数，/api/health 与 OPTIONS 预检放行；默认留空且仅监听 127.0.0.1，公网部署才显式开启。", ev: "api/main.py:44-60 · src/config.py:47-53" },
+  { t: "上传与参数校验", d: "服务端复核 PDF 文件头、空文件、扩展名（400 拒绝）；doc_id 为 16 位 hex、bid_id 为 16hex-日期-时间格式；Pydantic 约束章节数 0–50、修订 0–3、合格分 0–100。", ev: "api/routes.py:106-128 · api/library.py:31-32 · api/schemas.py:213-215" },
+  { t: "密钥与资料边界", d: "数据库连接串只能由 .env/环境变量注入，代码不内置任何口令；投标人资料仅会话内保留，不写浏览器 localStorage。", ev: "src/config.py:73-75 · frontend/src/App.tsx" },
+];
+
+const DEGRADE_ROWS = [
+  { f: "MinerU 云端解析异常 / 无密钥", b: "auto 模式在唯一收口回退 PyMuPDF 本地解析并写 warning；cloud 模式直接失败", s: ["不阻断（auto）", "ok"], ev: "src/pipeline.py:178-191" },
+  { f: "Chroma 集合缺失 / 检索异常", b: "置 degraded=true 并返回空列表，写作流程无检索继续，针对性下降但不中断", s: ["不阻断", "ok"], ev: "src/vectorstore/retrieval.py:36-53" },
+  { f: "PostgreSQL 不可用 / URL 留空", b: "lifespan 建表仅告警；持久化层整体静默降级，任务历史与资料不落库", s: ["不阻断主任务", "ok"], ev: "api/main.py:22-26" },
+  { f: "Redis 队列不可用", b: "可切 TASK_BACKEND=local 走线程池兜底且任务视图一致；celery 模式下入队返 503", s: ["视后端而定", "warn"], ev: "src/config.py:58 · api/routes.py:141" },
+  { f: "待处理队列超过 2 个", b: "拒绝入队并返 429，保护 solo worker 不堆积，前端可稍后重试", s: ["快速失败", "fail"], ev: "src/config.py:51 · api/routes.py:143" },
+  { f: "Planner 大纲 LLM 失败", b: "回退确定性骨架大纲（含服务类标书通用兜底），杜绝 0 章节静默通过", s: ["不阻断", "ok"], ev: "src/bid_writer/agents.py:71-74" },
+  { f: "Reviewer 评审失败", b: "该章节按 0 分处理进入修订判断；写作/修订调用本身失败则抛 BidWriteError", s: ["部分降级", "warn"], ev: "src/bid_writer/agents.py:407,462" },
+  { f: "单个抽取单元失败", b: "失败单元隔离，其余单元继续；结果落 extraction_parts 缓存支持断点续跑", s: ["不阻断整体", "ok"], ev: "src/extraction/extractor.py:566-572" },
+  { f: "Word（docx）导出失败", b: "仅写 warning，bid.md、report.json 等 Markdown 产物照常交付", s: ["不阻断", "ok"], ev: "src/pipeline.py:440-441" },
+  { f: "进度上报失败", b: "ProgressReporter 吞掉上报异常，主任务无感知，终态结果不受影响", s: ["不阻断", "ok"], ev: "src/tasks.py:51-53" },
+  { f: "外部调用瞬时网络错误", b: "先自愈：MinerU 分类退避重试 3 次、文本 LLM 走 SDK 重试 2 次，耗尽才触发上述降级（ADR-015）", s: ["自愈优先", "self"], ev: "src/config.py:33,90" },
+];
+
+const API_GROUPS = [
+  { g: "系统与运维（2）", rows: [
+    ["GET", "/api/health", "健康检查，Token 中间件放行", "200"],
+    ["GET", "/api/metrics", "最近 500 个任务的成功率/耗时聚合", "200"],
+  ]},
+  { g: "解析与文档库（7）", rows: [
+    ["POST", "/api/parse", "上传 PDF 并入队解析任务", "202"],
+    ["GET", "/api/documents", "文档库列表（扫描上限 200）", "200"],
+    ["GET", "/api/documents/{doc_id}/extraction", "结构化抽取详情", "200"],
+    ["PUT", "/api/documents/{doc_id}/extraction", "人工修订抽取结果", "200"],
+    ["GET", "/api/documents/{doc_id}/profile-schema", "推断资料字段必填/建议/可选", "200"],
+    ["GET", "/api/documents/{doc_id}/markdown", "解析 Markdown 全文", "200"],
+    ["DELETE", "/api/documents/{doc_id}", "级联删除文档、产物与向量", "200"],
+  ]},
+  { g: "任务调度（5）", rows: [
+    ["GET", "/api/jobs/{job_id}", "统一任务视图（四态 + 进度 + 结果）", "200"],
+    ["GET", "/api/jobs/{job_id}/trace", "JSONL 任务轨迹", "200"],
+    ["POST", "/api/jobs/{job_id}/cancel", "取消在途任务", "200"],
+    ["POST", "/api/jobs/{job_id}/retry", "失败任务重新入队", "202"],
+    ["GET", "/api/tasks", "PostgreSQL 任务历史", "200"],
+  ]},
+  { g: "标书编写与产物（12）", rows: [
+    ["POST", "/api/bids", "创建标书编写任务", "202"],
+    ["POST", "/api/bids/{bid_id}/supplement", "补写未覆盖评分因素", "202"],
+    ["POST", "/api/bids/{bid_id}/sections/rewrite", "章节级重写（支持锁定）", "202"],
+    ["POST", "/api/bids/{bid_id}/sections/fill-placeholders", "占位符批量填充", "200"],
+    ["GET", "/api/bids", "标书列表（扫描上限 100）", "200"],
+    ["GET", "/api/bids/{bid_id}", "标书详情", "200"],
+    ["DELETE", "/api/bids/{bid_id}", "删除标书产物", "200"],
+    ["GET", "/api/bids/{bid_id}/files/{name}", "白名单文件下载", "200"],
+    ["GET", "/api/bids/{bid_id}/sections", "章节列表", "200"],
+    ["GET", "/api/bids/{bid_id}/sections/{section_id}", "章节详情", "200"],
+    ["PUT", "/api/bids/{bid_id}/sections/{section_id}", "保存人工改写", "200"],
+    ["GET", "/api/bids/{bid_id}/sections/{section_id}/file", "章节文件流", "200"],
+  ]},
+  { g: "投标人资料（4）", rows: [
+    ["GET", "/api/profiles", "资料列表", "200"],
+    ["POST", "/api/profiles", "新建资料（先落库再入队）", "201"],
+    ["PUT", "/api/profiles/{profile_id}", "更新资料", "200"],
+    ["DELETE", "/api/profiles/{profile_id}", "删除资料", "200"],
+  ]},
+];
+
+const CONST_GROUPS = [
+  { g: "接口与限流", rows: [
+    ["默认监听地址", "127.0.0.1:8001", "src/config.py:47-48"],
+    ["上传大小上限", "200 MB", "src/config.py:49"],
+    ["并发解析 / 待处理队列", "1 / 2", "src/config.py:50-51"],
+    ["列表扫描上限", "文档 200 · 标书 100", "api/library.py:33-34"],
+    ["产物保留期", "30 天（0 = 不自动清理）", "src/config.py:54"],
+  ]},
+  { g: "队列与任务", rows: [
+    ["Celery broker / result", "Redis DB0 / DB1，solo 池", "src/config.py:59-61"],
+    ["结果过期", "86400 秒（24 小时）", "src/config.py:62"],
+    ["进度节流 / 快照条数", "0.5 秒 · 最近 50 条", "src/tasks.py:24-25"],
+    ["前端轮询间隔", "1.5 秒", "frontend/src/App.tsx:274"],
+  ]},
+  { g: "解析、分块与嵌入", rows: [
+    ["MinerU 分片 / 轮询", "200 页 · 5 秒 × 最多 120 次", "src/config.py:87-88,97"],
+    ["分块参数", "目标 450 · 硬上限 700 · 重叠 80 字", "src/vectorstore/chunking.py:17-19"],
+    ["嵌入维度 / 批次 / 批间隔", "2048 维 · 批 10 · 1 秒", "src/config.py:39-43"],
+  ]},
+  { g: "编写与检索", rows: [
+    ["检索 Top-K / 章节并发", "6 · 3", "src/config.py:66-67"],
+    ["章节数 / 修订次数 / 合格分", "0–50 · 0–3 · 0–100", "api/schemas.py:213-215"],
+    ["LLM 温度 / 思考链 / 超时", "0 · disabled · 120 秒", "src/config.py:28-31"],
+  ]},
+  { g: "重试与观测", rows: [
+    ["文本 LLM SDK 重试", "2 次（429/5xx 指数退避）", "src/config.py:33"],
+    ["嵌入 SDK 重试", "10 次", "src/config.py:41"],
+    ["MinerU 传输重试 / 退避基数", "3 次 · 1.0 秒 + 抖动", "src/config.py:90-92"],
+    ["metrics 聚合窗口", "最近 500 个任务", "src/observability.py:218"],
+  ]},
+];
+
+function renderDeep() {
+  const secGrid = document.getElementById("securityGrid");
+  SECURITY_CARDS.forEach(c => {
+    const d = document.createElement("div");
+    d.className = "deep-card";
+    d.innerHTML = `<h4>${c.t}</h4><p>${c.d}</p><span class="ev">${c.ev}</span>`;
+    secGrid.appendChild(d);
+  });
+
+  const degrade = document.getElementById("degradeTable");
+  degrade.innerHTML = `<tr><th>故障点</th><th>系统真实行为</th><th>对主流程</th><th>代码证据</th></tr>`;
+  DEGRADE_ROWS.forEach(r => {
+    const tr = document.createElement("tr");
+    tr.className = "deep-card";
+    tr.innerHTML = `<td class="mono" style="white-space:normal">${r.f}</td><td>${r.b}</td>
+      <td><span class="pill ${r.s[1]}">${r.s[0]}</span></td>
+      <td class="mono" style="white-space:normal">${r.ev}</td>`;
+    degrade.appendChild(tr);
+  });
+
+  const api = document.getElementById("apiTable");
+  api.innerHTML = `<tr><th>方法</th><th>路径</th><th>说明</th><th>成功状态</th></tr>`;
+  for (const grp of API_GROUPS) {
+    const hr = document.createElement("tr");
+    hr.className = "grp";
+    hr.innerHTML = `<td colspan="4">${grp.g}</td>`;
+    api.appendChild(hr);
+    grp.rows.forEach(r => {
+      const tr = document.createElement("tr");
+      tr.className = "deep-card";
+      const m = r[0].toLowerCase();
+      tr.innerHTML = `<td><span class="m m-${m}">${r[0]}</span></td>
+        <td class="mono">${r[1]}</td><td>${r[2]}</td><td class="mono">${r[3]}</td>`;
+      api.appendChild(tr);
+    });
+  }
+  document.getElementById("statusLegend").innerHTML =
+    "状态码语义：<code>202</code>长任务已入队 · <code>201</code>创建成功 · <code>400</code>PDF 校验失败 · <code>401</code>令牌无效 · <code>404</code>资源不存在 · <code>409</code>状态冲突（如终态任务取消）· <code>422</code>参数校验失败 · <code>429</code>排队超限 · <code>503</code>队列或数据库不可用";
+
+  const constTbl = document.getElementById("constTable");
+  constTbl.innerHTML = `<tr><th>分组</th><th>参数</th><th>默认值</th><th>出处</th></tr>`;
+  for (const grp of CONST_GROUPS) {
+    grp.rows.forEach((r, i) => {
+      const tr = document.createElement("tr");
+      tr.className = "deep-card";
+      tr.innerHTML = `${i === 0 ? `<td rowspan="${grp.rows.length}" style="font-weight:700;color:var(--ink)">${grp.g}</td>` : ""}
+        <td>${r[0]}</td><td class="mono" style="white-space:normal">${r[1]}</td><td class="mono" style="white-space:normal">${r[2]}</td>`;
+      constTbl.appendChild(tr);
+    });
+  }
+}
+
+/* ============================================================
+   十、初始化：Tab 切换 + 架构图首次渲染
+   ============================================================ */
+document.querySelectorAll(".tab").forEach(tab => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+    document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
+    tab.classList.add("active");
+    document.getElementById("view-" + tab.dataset.view).classList.add("active");
+    stopPlay();
+    runSearch();   /* 切换 Tab 后刷新跨页搜索提示 */
+  });
+});
+
+renderBandsAndChips();
+renderEdges();
+renderNodes();
+renderDeep();
+/* 标签层提到节点之上：边仍在节点之下（被不透明节点自然遮挡），标签药丸浮在空白区可读 */
+svgEl.appendChild(document.getElementById("labelLayer"));
+applyVisibility();
+
+/* 架构 SVG 横滚提示：滚动严格限制在 .svg-wrap 容器内，边缘渐变 + 气泡提示 */
+const svgWrap = document.getElementById("svgWrap");
+const svgScrollTip = document.getElementById("svgScrollTip");
+function updateScrollHint() {
+  const can = svgWrap.scrollWidth > svgWrap.clientWidth + 2;
+  svgWrap.classList.toggle("can-left", can && svgWrap.scrollLeft > 2);
+  svgWrap.classList.toggle("can-right", can && svgWrap.scrollLeft + svgWrap.clientWidth < svgWrap.scrollWidth - 2);
+  svgScrollTip.hidden = !can || svgWrap.scrollLeft > 8;
+}
+svgWrap.addEventListener("scroll", updateScrollHint);
+window.addEventListener("resize", updateScrollHint);
+updateScrollHint();
+setTimeout(updateScrollHint, 300);   /* 等字体/布局稳定后复核一次 */
+</script>
+</body>
+</html>
