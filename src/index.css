@@ -4,6 +4,9 @@
   设计身份：审计档案 / Audit Dossier
   墨蓝深色底 + 暖纸色文字 + 印章朱砂（仅用于风险/规则/激活）+ 青（通过/证据）
   红色是语义信号（红笔批注、盖章），不是装饰主色。
+
+  主题机制：@theme 给出深色默认令牌；:root[data-theme='light'] 覆写同一批
+  CSS 变量，所有工具类（bg-ink/text-paper…）与自定义类自动跟随，无需改组件。
 */
 @theme {
   --color-ink: #0f1620;
@@ -19,12 +22,41 @@
   --color-teal: #6f9a8f;
   --color-amber: #c99a4b;
 
+  /* 代码内凹表面与灯箱遮罩：深浅两套各自取值 */
+  --color-code-bg: #0b1119;
+  --color-code-text: #e8e2d5;
+  --color-scrim: #070b11;
+
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
   --font-serif: Georgia, 'Times New Roman', 'Songti SC', 'STSong',
     'Noto Serif SC', 'SimSun', serif;
   --font-mono: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, 'Cascadia Code',
     'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+/* 浅色档案主题：暖纸底 + 墨色字；朱砂/青/琥珀加深以保证浅底对比度 */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --color-ink: #f4f2ec;
+  --color-panel: #fbfaf6;
+  --color-panel-2: #efece4;
+  --color-line: #d6d1c6;
+  --color-line-soft: #e4e0d7;
+  --color-paper: #1d2631;
+  --color-mute: #4c5763;
+  --color-faint: #717b86;
+  --color-seal: #b0442d;
+  --color-seal-soft: #963926;
+  --color-teal: #4f7a6e;
+  --color-amber: #9a6f2c;
+  --color-code-bg: #ece9e1;
+  --color-code-text: #242e38;
+  --color-scrim: #0b1119;
 }
 
 html {
@@ -81,9 +113,10 @@ body {
   background: color-mix(in srgb, var(--color-amber) 12%, transparent);
 }
 
-/* 代码块 */
+/* 代码块：表面随主题切换 */
 .codeblock {
-  background: #0b1119;
+  background: var(--color-code-bg);
+  color: var(--color-code-text);
   border: 1px solid var(--color-line);
   border-radius: 6px;
 }

@@ -420,14 +420,14 @@ export default function Project() {
           role="dialog"
           aria-modal="true"
           aria-label={activeShot.title}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/92 p-4 sm:p-10"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/85 p-4 sm:p-10"
           onClick={() => setActiveShot(null)}
         >
           <button
             type="button"
             onClick={() => setActiveShot(null)}
             aria-label="关闭"
-            className="absolute right-5 top-4 flex h-9 w-9 items-center justify-center rounded-full border border-line text-xl text-mute hover:border-seal hover:text-seal"
+            className="absolute right-5 top-4 flex h-9 w-9 items-center justify-center rounded-full border border-white/25 text-xl text-white/75 hover:border-seal hover:text-seal"
           >
             ×
           </button>
@@ -435,11 +435,11 @@ export default function Project() {
             <img
               src={ASSET + activeShot.file}
               alt={activeShot.title}
-              className="max-h-[80vh] w-auto rounded-lg border border-line"
+              className="max-h-[80vh] w-auto rounded-lg border border-white/15"
             />
-            <figcaption className="mt-3 text-center text-sm text-mute">
-              <span className="text-paper">{activeShot.title}</span>
-              <span className="mx-2 text-faint">·</span>
+            <figcaption className="mt-3 text-center text-sm text-white/70">
+              <span className="text-white/95">{activeShot.title}</span>
+              <span className="mx-2 text-white/40">·</span>
               {activeShot.caption}
             </figcaption>
           </figure>

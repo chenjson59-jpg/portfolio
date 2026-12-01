@@ -48,7 +48,7 @@ export function SectionHeading({ index, title, note }: { index?: string; title: 
 
 export function PathChip({ children }: { children: ReactNode }) {
   return (
-    <code className="codeface inline-block rounded border border-line bg-[#0b1119] px-1.5 py-0.5 text-[11px] leading-tight text-mute">
+    <code className="codeface inline-block rounded border border-line bg-code-bg px-1.5 py-0.5 text-[11px] leading-tight text-code-text">
       {children}
     </code>
   )
@@ -71,7 +71,7 @@ export function CodeBlock({ file, code }: { file: string; code: string }) {
       <div className="flex items-center justify-between border-b border-line px-4 py-2">
         <span className="codeface text-xs text-faint">{file}</span>
       </div>
-      <pre className="overflow-x-auto px-4 py-3 text-[12.5px] leading-relaxed text-paper/90">
+      <pre className="overflow-x-auto px-4 py-3 text-[12.5px] leading-relaxed text-code-text">
         <code className="codeface">{code}</code>
       </pre>
     </div>

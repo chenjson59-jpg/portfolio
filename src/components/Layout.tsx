@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { Container } from './ui'
+import ThemeToggle from './ThemeToggle'
 import { profile } from '../data/content'
 
 const navItems = [
@@ -19,22 +20,25 @@ function Nav() {
           </span>
           <span className="hidden text-xs text-faint sm:inline">作品集</span>
         </NavLink>
-        <nav className="flex items-center gap-1 sm:gap-2">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                `rounded px-2.5 py-1.5 text-sm transition-colors sm:px-3 ${
-                  isActive ? 'text-seal' : 'text-mute hover:text-paper'
-                }`
-              }
-            >
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
+        <div className="flex items-center gap-1 sm:gap-3">
+          <nav className="flex items-center gap-1 sm:gap-2">
+            {navItems.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  `rounded px-2.5 py-1.5 text-sm transition-colors sm:px-3 ${
+                    isActive ? 'text-seal' : 'text-mute hover:text-paper'
+                  }`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+          <ThemeToggle />
+        </div>
       </Container>
     </header>
   )
