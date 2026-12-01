@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
+  ASSET,
   boundaries,
   screenshotShots,
   stores,
@@ -13,6 +14,7 @@ import {
   codeMap,
   assets,
   type Track,
+  type Shot,
 } from '../data/content'
 import {
   Container,
@@ -56,6 +58,7 @@ function matchTrack(track: Track, filter: PathFilter) {
 export default function Project() {
   const location = useLocation()
   const [path, setPath] = useState<PathFilter>('all')
+  const [activeShot, setActiveShot] = useState<Shot | null>(null)
   const visibleModules = techModules.filter((m) => matchTrack(m.track, path))
 
   useEffect(() => {
@@ -64,6 +67,21 @@ export default function Project() {
     const timer = setTimeout(() => scrollToId(anchor), 120)
     return () => clearTimeout(timer)
   }, [location.state])
+
+  // 灯箱：Esc 关闭，并锁定背景滚动
+  useEffect(() => {
+    if (!activeShot) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveShot(null)
+    }
+    document.addEventListener('keydown', onKey)
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prevOverflow
+    }
+  }, [activeShot])
 
   return (
     <div>
@@ -117,7 +135,14 @@ export default function Project() {
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {screenshotShots.map((s) => (
                 <figure key={s.file} className="flex flex-col gap-2">
-                  <PlaceholderFrame file={s.file} title={s.title} />
+                  <button
+                    type="button"
+                    onClick={() => setActiveShot(s)}
+                    className="group overflow-hidden rounded-lg border border-line bg-panel/50 transition-colors hover:border-seal/60"
+                    aria-label={`放大查看：${s.title}`}
+                  >
+                    <ShotTile file={s.file} title={s.title} />
+                  </button>
                   <figcaption className="text-xs leading-relaxed text-faint">{s.caption}</figcaption>
                 </figure>
               ))}
@@ -126,7 +151,17 @@ export default function Project() {
             <div className="mt-8 grid gap-4 lg:grid-cols-2">
               <div className="dossier p-5">
                 <h3 className="text-sm font-medium text-paper">2–3 分钟操作录屏</h3>
-                <PlaceholderFrame file={assets.video} title="录屏占位（上传→解析→校正→编写→导出→覆盖报告）" />
+                <video
+                  className="mt-3 w-full rounded-lg border border-line bg-black"
+                  controls
+                  preload="none"
+                  poster={assets.videoPoster}
+                  src={assets.video}
+                >
+                  你的浏览器不支持 video 标签，可直接下载
+                  <a className="link-quiet" href={assets.video}>demo.mp4</a>。
+                </video>
+                <p className="mt-2 text-xs text-faint">点击播放；封面加载、视频按需拉取，不占用首屏流量。</p>
               </div>
               <div className="dossier flex flex-col p-5">
                 <h3 className="text-sm font-medium text-paper">可交互架构档案</h3>
@@ -378,6 +413,52 @@ export default function Project() {
           </nav>
         </aside>
       </Container>
+
+      {activeShot && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeShot.title}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/92 p-4 sm:p-10"
+          onClick={() => setActiveShot(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setActiveShot(null)}
+            aria-label="关闭"
+            className="absolute right-5 top-4 flex h-9 w-9 items-center justify-center rounded-full border border-line text-xl text-mute hover:border-seal hover:text-seal"
+          >
+            ×
+          </button>
+          <figure className="max-w-5xl" onClick={(e) => e.stopPropagation()}>
+            <img
+              src={ASSET + activeShot.file}
+              alt={activeShot.title}
+              className="max-h-[80vh] w-auto rounded-lg border border-line"
+            />
+            <figcaption className="mt-3 text-center text-sm text-mute">
+              <span className="text-paper">{activeShot.title}</span>
+              <span className="mx-2 text-faint">·</span>
+              {activeShot.caption}
+            </figcaption>
+          </figure>
+        </div>
+      )}
     </div>
+  )
+}
+
+// 单张截图：加载失败时回退到占位框，避免裂图
+function ShotTile({ file, title }: { file: string; title: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return <PlaceholderFrame file={file} title={title} />
+  return (
+    <img
+      src={ASSET + file}
+      alt={title}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="aspect-video w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+    />
   )
 }
