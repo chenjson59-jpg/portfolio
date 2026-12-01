@@ -9,7 +9,7 @@ LLM 工作流系统」，本站以工程深度为主、每个技术论断都附�
 - 背景与完整信息架构见 `docs/求职作品集网站-内容蓝图.md`。
 - 标书项目不在本仓库内；写技术内容所需的符号、文件地图与已核对代码片段见
   `docs/源码锚点参考.md`（本仓库自包含，无需挂载另一个本地目录）。
-- 待生产的素材与安全要求见 `docs/截图录屏拍摄清单.md`。
+- 素材生产规范与安全要求见 `docs/截图录屏拍摄清单.md`（截图与录屏已按该清单产出并完成核查）。
 - 全站文案集中在 `src/data/content.ts`，改字一般不用动组件；匿名身份（handle / 邮箱 / GitHub）集中在该文件顶部的 `profile`。
 
 ## 技术栈
@@ -30,8 +30,8 @@ React 19 + TypeScript + Vite + Tailwind CSS v4 + react-router-dom（HashRouter�
 public/assets/
   architecture/   架构交互图（单文件 HTML，已脱敏扫描）
   downloads/      可下载的合成样例（bid.md / outline.json / extraction.json）
-  screenshots/    9 张截图占位（待拍摄，见拍摄清单）
-  video/          录屏与封面占位（待录制）
+  screenshots/    9 张产品截图（合成数据，已做敏感信息核查）
+  video/          演示录屏 demo.mp4 与封面 poster.png（preload="none" 按需加载）
 src/
   data/content.ts      全站内容数据（文案、锚点、模块、故事、数字墙）
   components/          Layout（导航/页脚）与 ui（Section/CodeBlock/Funnel 等）
@@ -48,14 +48,15 @@ npm run build     # tsc --noEmit + vite build，产物在 dist/
 npm run preview   # 预览构建产物
 ```
 
-## 上线前必须完成的待填项
+## 上线状态与后续可选项
 
-1. `src/data/content.ts` 的 `profile` 已填入 GitHub handle 与求职邮箱；如需更换，同步修改
-   `displayHandle`（页面显示代称）、`githubHandle` / `githubUrl`（真实账号链接）、`email`。
-   全站只用 handle 代称，**不出现真名、不放简历或其他可识别个人信息**。
-2. 按 `docs/截图录屏拍摄清单.md` 产出 9 张截图、录屏与封面；当前以虚线占位框呈现。
-3. 仓库公开后，把代码锚点从纯文本路径换成 GitHub 深链（做法见锚点参考第 5 节）。
-4. 补 `bid.docx / report.json / facts.json` 样例（脱敏后），并在 `content.ts` 的 `assets.downloads` 登记。
+- 9 张截图、录屏与封面已就位，素材均使用合成虚构数据并通过敏感信息核查；匿名身份集中在
+  `src/data/content.ts` 顶部的 `profile`（`displayHandle` / `githubHandle` / `githubUrl` /
+  `email`），如需更换同步修改即可，全站不出现真名、简历或其他可识别个人信息。
+- 代码锚点目前以 `PathChip` 纯文本路径展示；仓库公开后可按 `docs/源码锚点参考.md` 第 5 节
+  换成 GitHub 深链（行号建议在链接稳定后再补，避免重构后漂移成死链）。
+- 如需补充 `bid.docx / report.json / facts.json` 等样例，先脱敏（report.json 的本机绝对路径
+  字段必须清除）再放入 `public/assets/downloads/`，并在 `content.ts` 的 `assets.downloads` 登记。
 
 ## 安全与诚信红线
 
@@ -68,8 +69,10 @@ npm run preview   # 预览构建产物
 - 所有演示素材只用合成虚构数据；report.json 含本机绝对路径，放入前必须脱敏。
 - 数字墙只放可复算口径（代码行数、提交数、测试文件数等），不写虚构 QPS/用户数/准确率。
 
-## 部署建议
+## 部署
 
-构建产物为纯静态，推荐 Vercel / Cloudflare Pages / GitHub Pages + 自定义域名与 HTTPS。
-`vite.config.ts` 已设 `base: './'`，GitHub 项目子目录也能直接加载；HashRouter 无需服务端
-重写规则。
+通过 GitHub Actions 部署到 GitHub Pages：推送 main 分支后，`.github/workflows/deploy.yml`
+执行 `npm ci && npm run build` 并发布 dist/，站点地址为
+<https://chenjson59-jpg.github.io/portfolio/>（需在仓库 Settings → Pages 将 Source 设为
+GitHub Actions）。`vite.config.ts` 已设 `base: './'`，项目子路径可直接加载；HashRouter
+无需服务端重写规则，日后迁移到其他静态托管同样可用。
