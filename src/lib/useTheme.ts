@@ -5,10 +5,10 @@ export type Theme = 'dark' | 'light'
 const STORAGE_KEY = 'theme'
 
 function getInitialTheme(): Theme {
-  if (typeof window === 'undefined') return 'dark'
+  if (typeof window === 'undefined') return 'light'
   const saved = window.localStorage.getItem(STORAGE_KEY)
-  if (saved === 'light' || saved === 'dark') return saved
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+  // 默认明亮主题；仅当用户显式选择过深/浅时才覆盖默认值
+  return saved === 'dark' || saved === 'light' ? saved : 'light'
 }
 
 // 主题状态：写入 <html data-theme> 驱动 CSS 变量，并持久化到 localStorage。

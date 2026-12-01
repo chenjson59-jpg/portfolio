@@ -14,7 +14,8 @@ function Nav() {
   return (
     <header className="sticky top-0 z-40 border-b hairline bg-ink/90 backdrop-blur">
       <Container className="flex h-16 items-center justify-between gap-4">
-        <NavLink to="/" className="flex items-baseline gap-2">
+        <NavLink to="/" className="flex items-center gap-2">
+          <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" aria-hidden className="h-7 w-7" />
           <span className="codeface text-base font-semibold tracking-tight text-paper">
             @{profile.displayHandle}
           </span>
@@ -52,7 +53,8 @@ function Footer() {
           <div className="flex flex-col gap-1">
             <span className="codeface text-paper">@{profile.displayHandle}</span>
             <span className="text-xs text-faint">
-              本作品为个人学习与求职 Demo；演示所用招标文件、公司与人员均为代码生成的合成虚构数据。
+              个人求职 Demo：源于科大讯飞标书编写业务经历的独立重构，未复用任何公司代码或数据；
+              演示所用招标文件、公司与人员均为合成虚构内容，效果与真实生产系统差距明显。
             </span>
           </div>
           <div className="flex flex-col gap-1 text-xs sm:text-right">

@@ -3,19 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <meta name="theme-color" content="#f4f2ec" />
     <meta name="description" content="个人作品集：招标文件多角色 LLM 工作流系统——可审计的 RAG、确定性规则校验与完整工程闭环。" />
     <title>作品集 · 招标文件智能编写系统</title>
     <script>
-      // 在首帧前确定主题，避免明暗切换闪白；与 src/lib/useTheme.ts 逻辑保持一致
+      // 在首帧前确定主题，避免明暗切换闪白；默认明亮，用户手动切换后记住选择
       (function () {
         try {
           var t = localStorage.getItem('theme');
           if (t !== 'light' && t !== 'dark') {
-            t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+            t = 'light';
           }
           document.documentElement.dataset.theme = t;
         } catch (e) {
-          document.documentElement.dataset.theme = 'dark';
+          document.documentElement.dataset.theme = 'light';
         }
       })();
     </script>

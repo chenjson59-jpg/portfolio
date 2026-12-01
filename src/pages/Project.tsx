@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
   ASSET,
+  hero,
   boundaries,
   screenshotShots,
   stores,
@@ -89,7 +90,9 @@ export default function Project() {
       {/* 页头 */}
       <div className="border-b hairline">
         <Container className="py-14 sm:py-20">
-          <p className="text-sm text-mute">旗舰项目 · 个人独立完成 · 合成演示数据</p>
+          <p className="text-sm text-mute">
+            旗舰项目 · 源于科大讯飞标书编写业务经历的个人独立重构 · 合成演示数据
+          </p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-paper sm:text-4xl">
             招标文件多角色 LLM 工作流系统
           </h1>
@@ -105,6 +108,9 @@ export default function Project() {
           <Section id="background" flush>
             <SectionHeading index="01" title="背景与问题" />
             <div className="space-y-4 text-[15px] leading-relaxed text-mute">
+              <p className="border-l-2 border-amber/70 pl-4">
+                {hero.origin}
+              </p>
               <p>
                 招投标有两条天然耗时的链路：一是<strong className="text-paper">读懂招标文件</strong>
                 ，几十上百页 PDF 里要提取评分办法、资格条件与格式要求；二是

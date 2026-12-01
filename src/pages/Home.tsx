@@ -22,7 +22,10 @@ function Hero() {
           <p className="manifesto mt-6 max-w-xl text-xl leading-relaxed text-paper/90 sm:text-2xl">
             {hero.manifesto}
           </p>
-          <p className="mt-6 max-w-2xl text-[15px] leading-relaxed text-mute">{hero.intro}</p>
+          <p className="mt-6 max-w-2xl border-l-2 border-amber/70 pl-4 text-[15px] leading-relaxed text-mute">
+            {hero.origin}
+          </p>
+          <p className="mt-4 max-w-2xl text-[15px] leading-relaxed text-mute">{hero.intro}</p>
           <div className="mt-9 flex flex-wrap gap-3">
             <button
               onClick={() => navigate('/project')}
