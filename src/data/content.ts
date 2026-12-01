@@ -161,6 +161,115 @@ export const stores: Store[] = [
   { name: '数据库', role: '可查询的任务历史与投标人资料', notFor: '不可用时主流程可降级继续' },
 ]
 
+// 分层架构图（术语对齐 docs/architecture.md「系统分层总览」）
+export interface ArchLayer {
+  index: string
+  name: string
+  tech: string
+  items: string[]
+  down?: string
+  async?: boolean
+  pairs?: { name: string; tech: string; items: string[] }[]
+}
+
+export const archLayers: ArchLayer[] = [
+  {
+    index: 'L1',
+    name: '桌面工作台',
+    tech: 'Electron + React 19',
+    items: ['上传解析', '文档库', '编写标书', '历史产物'],
+    down: 'HTTP /api：提交任务 · 轮询 · 预览 · 下载　｜　IPC：经白名单打开文件 / 定位目录',
+  },
+  {
+    index: 'L2',
+    name: '接口服务',
+    tech: 'FastAPI · Pydantic',
+    items: ['校验', '落盘', '入队', '查询', '资料库', '产物'],
+    down: '提交即 202 + job_id，长任务不阻塞请求',
+    async: true,
+  },
+  {
+    index: 'L3',
+    name: 'Redis（双箱）',
+    tech: 'broker + result backend',
+    items: [],
+    pairs: [
+      { name: '任务队列', tech: 'Celery broker', items: ['接收入队'] },
+      { name: '结果与进度', tech: 'result backend', items: ['轮询读结果', '24h 过期'] },
+    ],
+    down: 'Worker 消费队列；local 后端用进程内线程池替代，复用同一套 run_*_task 逻辑',
+  },
+  {
+    index: 'L4',
+    name: '后台执行器',
+    tech: 'Celery Worker（Windows solo 池）',
+    items: ['解析 → 抽取 → 索引', '策划 → 分章节 → 汇总'],
+    down: '读写产物、向量片段与任务历史',
+  },
+  {
+    index: 'L5',
+    name: '存储层',
+    tech: '文件 · Chroma · Redis · DB',
+    items: [
+      '文件 upload/（files · parsed · images · bids）',
+      'Chroma 向量片段',
+      'Redis 任务态',
+      'DB 历史 · 投标人资料',
+    ],
+  },
+]
+
+// 端到端工作流（对齐 architecture.md 数据流 5.1 / 5.2）
+export type FlowNode =
+  | { kind: 'node'; label: string; sub?: string }
+  | { kind: 'async'; label: string }
+  | { kind: 'loop'; title: string; steps: string[]; note: string }
+
+export interface WorkflowPhase {
+  id: string
+  title: string
+  subtitle: string
+  flow: FlowNode[]
+}
+
+export const workflowPhases: WorkflowPhase[] = [
+  {
+    id: 'ingest',
+    title: '文档接入流',
+    subtitle: '上传 → 解析 → 结构化抽取 → 向量入库',
+    flow: [
+      { kind: 'node', label: '选择 PDF', sub: '前端校验扩展名 / 大小' },
+      { kind: 'node', label: 'POST /api/parse', sub: 'extract=true & ingest=true' },
+      { kind: 'node', label: '接口处理', sub: '保存源文件 · 计算 doc_id · 入队' },
+      { kind: 'async', label: '202 job_id' },
+      { kind: 'node', label: '解析', sub: 'content.md / manifest.json' },
+      { kind: 'node', label: '结构化抽取', sub: 'extraction.json' },
+      { kind: 'node', label: '向量入库', sub: 'Chroma 章节片段' },
+      { kind: 'node', label: '轮询与展示', sub: 'GET /api/jobs/{job_id}' },
+    ],
+  },
+  {
+    id: 'write',
+    title: '投标编写流',
+    subtitle: '抽取结果 → 多角色工作流 → 可审计草稿与报告',
+    flow: [
+      { kind: 'node', label: '选已抽取文档', sub: '资料 + 修订/阈值参数' },
+      { kind: 'node', label: 'POST /api/bids', sub: '校验 extraction.json 存在' },
+      { kind: 'async', label: '202 job_id' },
+      { kind: 'node', label: 'Planner', sub: '章节计划并映射评分因素' },
+      {
+        kind: 'loop',
+        title: '章节级并发 · ThreadPoolExecutor（N 章并行）',
+        steps: ['检索原文', 'Writer 写作', 'Reviewer 评审', '低分才 Reviser 修订'],
+        note: '修订稿只有评审分不下降才保留；无检索结果时禁止新增引用，避免越改越偏。',
+      },
+      { kind: 'node', label: '汇总', sub: '合并 Markdown → 导出 Word → 生成报告' },
+      { kind: 'node', label: '产物', sub: 'bid.md / bid.docx / report.json' },
+      { kind: 'node', label: '覆盖报告', sub: '轮询展示 → 预览 / 下载 / 章节返工' },
+    ],
+  },
+]
+
 export type Track = 'ai' | 'fullstack' | 'both'
 
 export interface TechModule {

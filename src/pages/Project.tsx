@@ -28,6 +28,7 @@ import {
   RuleCodeTable,
   scrollToId,
 } from '../components/ui'
+import { LayeredArchitecture, WorkflowDiagram } from '../components/Diagrams'
 
 const toc = [
   { id: 'background', label: '背景与问题' },
@@ -197,19 +198,19 @@ export default function Project() {
 
           {/* ④ 架构 */}
           <Section id="architecture">
-            <SectionHeading index="04" title="系统架构" />
-            <div className="codeblock p-5">
-              <code className="codeface block whitespace-pre text-[12.5px] leading-relaxed text-paper/90">
-{`React / Electron
-  → FastAPI（校验 / 分发，提交即 202）
-  → dispatch（CeleryBackend / LocalBackend 复用同一套 run_*_task）
-  → tasks（进度 / trace / 历史摘要）
-  → pipeline（业务总装）
-  → parsing / extraction / vectorstore / bid_writer
-  → 文件产物 + Chroma + Redis + 数据库`}
-              </code>
-            </div>
-            <p className="mt-5 mb-3 text-sm text-mute">四类存储职责严格分离，不能互相替代：</p>
+            <SectionHeading
+              index="04"
+              title="系统架构"
+              note="先看静态分层（组件与职责），再看运行时端到端流程（一份文档如何流过系统），最后是存储边界。"
+            />
+
+            <h3 className="mb-3 text-sm font-medium text-paper">分层架构：自上而下的请求与执行横截面</h3>
+            <LayeredArchitecture />
+
+            <h3 className="mb-3 mt-12 text-sm font-medium text-paper">端到端工作流：两条数据流</h3>
+            <WorkflowDiagram />
+
+            <h3 className="mb-3 mt-12 text-sm font-medium text-paper">四类存储职责严格分离，不能互相替代</h3>
             <div className="dossier overflow-hidden">
               <table className="w-full text-left text-sm">
                 <tbody>
