@@ -1,5 +1,5 @@
 import { Container, SectionHeading } from '../components/ui'
-import { profile, stackGroups, workExperiences } from '../data/content'
+import { profile, stackGroups } from '../data/content'
 
 const principles = [
   {
@@ -47,32 +47,6 @@ export default function About() {
               ))}
             </ul>
           </aside>
-        </div>
-
-        <div className="mt-14">
-          <h3 className="mb-4 text-sm font-medium text-paper">工作经历</h3>
-          <div className="dossier overflow-hidden">
-            {workExperiences.map((job) => (
-              <div key={job.company} className="border-b border-line-soft p-6 last:border-b-0">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                  <div className="flex flex-wrap items-baseline gap-x-3">
-                    <span className="text-[15px] font-medium text-paper">{job.company}</span>
-                    {job.department && <span className="text-[13px] text-faint">{job.department}</span>}
-                    <span className="text-[13px] font-medium text-teal">{job.role}</span>
-                  </div>
-                  <span className="codeface text-xs text-faint">{job.period}</span>
-                </div>
-                <ul className="mt-3 space-y-2">
-                  {job.bullets.map((bullet) => (
-                    <li key={bullet} className="flex gap-2.5 text-[13.5px] leading-relaxed text-mute">
-                      <span className="select-none pt-px text-[10px] leading-[1.9] text-teal" aria-hidden="true">◆</span>
-                      <span>{bullet}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
         </div>
 
         <div className="mt-14">
