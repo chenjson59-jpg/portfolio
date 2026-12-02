@@ -14,6 +14,40 @@ export const profile = {
   tagline: '把 LLM 能力装进确定性的工程约束里。',
 }
 
+// 工作经历（关于页）：只登记公司 / 部门 / 岗位 / 时间与职责，不含公司官网链接或个人联系方式。
+
+export interface WorkExperience {
+  company: string
+  department?: string
+  role: string
+  period: string
+  bullets: string[]
+}
+
+export const workExperiences: WorkExperience[] = [
+  {
+    company: '科大讯飞',
+    role: '工作流编排工程师',
+    period: '2026.09 - 2026.11',
+    bullets: [
+      '参与招投标智能编写应用的需求梳理和 MVP 开发，明确单文件标书、补遗/更正公告等场景的输入输出、严肃生成约束和功能边界。',
+      '参与 PDF 解析、LLM 结构化抽取、向量入库、章节规划、正文生成、语义评审、有限修订和 Word 导出，掌握 RAG 应用从数据到生成的完整链路。',
+      '使用预定义函数节点组织多角色 LLM 工作流，并通过 Prompt 约束、引用规则、占位符和风险报告降低模型虚构、乱引用和自动决策风险。',
+      '配合 FastAPI、Celery、Redis 处理长任务异步执行、状态查询和章节并发，跟进非法 JSON、输出截断、检索为空、修订次数失效等问题。',
+    ],
+  },
+  {
+    company: '数浪科技有限公司',
+    department: '电子商务/AI效能部',
+    role: 'IT技术支持',
+    period: '2025.07 - 2025.12',
+    bullets: [
+      '使用 Coze 搭建 Pinterest 内容运营工作流，串联选题、配文、图片生成和定时发布节点，完成流程配置、调试和问题排查。',
+      '参与 Shopify 独立站基础配置，并根据业务反馈调整提示词和工作流节点，积累 AIGC 工具在真实运营场景中的落地经验。',
+    ],
+  },
+]
+
 // 首页 -----------------------------------------------------------------------
 
 export const hero = {
