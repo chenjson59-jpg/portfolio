@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { funnelLayers, ruleCodes, type Track } from '../data/content'
+import { funnelLayers, ruleCodes, sourceFile, type Track } from '../data/content'
 
 // 平滑滚动（尊重减少动态偏好），用于页内锚点，规避 HashRouter 的 # 冲突
 export function scrollToId(id: string) {
@@ -46,11 +46,31 @@ export function SectionHeading({ index, title, note }: { index?: string; title: 
   )
 }
 
-export function PathChip({ children }: { children: ReactNode }) {
+export function PathChip({
+  children,
+  path,
+}: {
+  children: ReactNode
+  path?: string
+}) {
+  const className =
+    'codeface inline-block max-w-full rounded border border-line bg-code-bg px-1.5 py-0.5 text-[11px] leading-tight text-code-text break-all [overflow-wrap:anywhere]'
+  if (!path) {
+    return <code className={className}>{children}</code>
+  }
   return (
-    <code className="codeface inline-block rounded border border-line bg-code-bg px-1.5 py-0.5 text-[11px] leading-tight text-code-text">
+    <a
+      className={`${className} transition-colors hover:border-seal/60 hover:text-seal`}
+      href={sourceFile(path)}
+      target="_blank"
+      rel="noreferrer"
+      title={`查看固定源码 SHA 中的 ${path}`}
+    >
       {children}
-    </code>
+      <span aria-hidden="true" className="ml-1 text-faint">
+        ↗
+      </span>
+    </a>
   )
 }
 

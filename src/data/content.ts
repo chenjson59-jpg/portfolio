@@ -3,6 +3,15 @@
 
 export const ASSET = import.meta.env.BASE_URL + 'assets/'
 
+// 源码锚点固定到已核对的 main 基线；第一阶段只生成文件级链接，不拼接易漂移的行号。
+export const sourceRepo = 'https://github.com/chenjson59-jpg/bid-writing-llm-workflow'
+export const sourceRef = '6475ec008f177ad1b8e9ae67ffdf1881760e0d0c'
+
+export function sourceFile(path: string): string {
+  const normalized = path.trim().replace(/^\.?\//, '').replace(/^\/+/, '')
+  return `${sourceRepo}/blob/${sourceRef}/${normalized}`
+}
+
 // 匿名身份：全站只用 GitHub handle 代称，不出现真名、简历或可识别个人信息。
 // displayHandle 是页面显示的短代称，githubHandle/githubUrl 指向真实账号；邮箱用不含真名的求职邮箱。
 export const profile = {
@@ -276,6 +285,14 @@ export const workflowPhases: WorkflowPhase[] = [
 
 export type Track = 'ai' | 'fullstack' | 'both'
 
+export type SourceAnchor = string | { label: string; path?: string }
+
+export interface ModuleStatusLayer {
+  tone: 'main' | 'library' | 'unwired' | 'unmerged'
+  title: string
+  items: string[]
+}
+
 export interface TechModule {
   id: string
   index: string
@@ -283,7 +300,8 @@ export interface TechModule {
   title: string
   problem: string
   approach: string
-  anchors: string[]
+  anchors: SourceAnchor[]
+  statusLayers?: ModuleStatusLayer[]
   snippet?: { file: string; code: string }
   boundary: string
 }
@@ -297,7 +315,13 @@ export const techModules: TechModule[] = [
     problem: '目标招标文件前 7 页是目录，正则识别标题会被目录行污染，字体元数据也大量损坏。',
     approach:
       '以 PDF 书签作为唯一可靠的章节骨架；MinerU 云端解析为主、PyMuPDF 本地兜底，builder 把两条路径归一成同种 ParsedDocument。MinerU 单文件限 200 页，超限按页均衡分片，合并时用 page_idx 加分片页偏移还原原始页码。',
-    anchors: ['src/parsing/toc.py', 'splitter.py', 'mineru_client.py', 'local_parser.py', 'builder.py'],
+    anchors: [
+    'src/parsing/toc.py',
+    'src/parsing/splitter.py',
+    'src/parsing/mineru_client.py',
+    'src/parsing/local_parser.py',
+    'src/parsing/builder.py',
+  ],
     boundary: '无书签 PDF 只能按页分块、无法恢复章节层级；矢量线框为主的图纸/清单本地解析几乎取不到正文。',
   },
   {
@@ -308,7 +332,11 @@ export const techModules: TechModule[] = [
     problem: '上百页文档无法整体塞进上下文，且要覆盖评分因素、资格条件、格式条目等不同结构。',
     approach:
       '按章切分控制上下文并做提示词重点路由；单章超长递归细分，输出被截断时二分重试；每个单元结果缓存到 extraction_parts，中断可续跑。未通过原文核对的字段写入 ungrounded_fields，不悄悄放过。',
-    anchors: ['src/extraction/extractor.py', 'schema.py', 'prompts.py'],
+    anchors: [
+    'src/extraction/extractor.py',
+    'src/extraction/schema.py',
+    'src/extraction/prompts.py',
+  ],
     boundary: '抽取属于机械任务，关闭推理模型思考后评分表样本约 59s→15s（仅代表该样本，不外推为通用提速）。',
   },
   {
@@ -319,7 +347,12 @@ export const techModules: TechModule[] = [
     problem: '同一文档重跑会重复嵌入、产生旧块残留；检索故障若静默继续，正文会出现无依据引用。',
     approach:
       '章节感知分块后按 content_sha256 跳过未变块，先 upsert 变更块、再删除同 doc_id 失效块；删文档级联清两个集合的向量，故障返回 503 且保留文件。检索异常置 degraded=True 并透传到报告与 UI。',
-    anchors: ['src/vectorstore/ingest.py', 'retrieval.py', 'chunking.py', 'embedding.py'],
+    anchors: [
+    'src/vectorstore/ingest.py',
+    'src/vectorstore/retrieval.py',
+    'src/vectorstore/chunking.py',
+    'src/vectorstore/embedding.py',
+  ],
     snippet: {
       file: 'src/vectorstore/ingest.py',
       code: `# 先 upsert 变更片段（触发嵌入）
@@ -334,14 +367,81 @@ if stale:
     boundary: '幂等保证针对单机单客户端场景；不夸大为任意分布式并发下都天然幂等，多实例应换独立向量服务。',
   },
   {
-    id: 'workflow',
+    id: 'multidoc',
     index: '04',
+    track: 'both',
+    title: '多文档项目聚合与项目级事实台账',
+    problem:
+      '一个招标项目常由主招标文件、补遗、工程量清单和图纸条款共同构成；只按单个 doc_id 建事实表，无法表达补遗覆盖、跨文档来源和项目归属。但多文档能力必须区分「已进入 main、仅为库能力、尚未接入主写作链、位于未合并分支」四种状态，不能把局部接线包装成完整项目级写作闭环。',
+    approach:
+      '固定 SHA 已落地项目/归属表与 API、ChromaRetriever 的 doc_ids 白名单、确定性生效视图、跨文档事实台账，以及项目级台账在首次生成、章节重建、章节重写和补写四条链路的接入。归属数据库不可用、一文多项目或兄弟文档缺抽取时，统一软退化到单文档台账并写入 report.warnings，避免跨项目串事实。',
+    statusLayers: [
+      {
+        tone: 'main',
+        title: '已进入 main：持久化、API 与写作事实链接线',
+        items: [
+          'src/db/models.py 定义 Project / ProjectDocument；migrations/versions/0002_projects.py 以纯加法迁移建立 project 与 project_document 两表。',
+          'api/routes.py 提供 /api/projects 项目 CRUD，以及 /projects/{project_id}/documents 挂载、DELETE 解除归属；删除文档时同步清理项目归属行。',
+          'resolve_project_fact_ledger 已接入 src/pipeline.py 首次生成、src/bid_writer/sections.py 的章节重建与重写、src/bid_writer/supplement.py 补写四条链路。',
+          '数据库不可用/查询失败、一个文档归属多个项目、兄弟文档缺抽取结果时回退单文档 build_fact_ledger，并通过既有 report.warnings 暴露降级原因。',
+        ],
+      },
+      {
+        tone: 'library',
+        title: '已交付的确定性库能力',
+        items: [
+          'ChromaRetriever 支持 doc_ids 多文档 $in 白名单；doc_ids=[] 是显式空作用域并直接返回空结果，不退化为全库检索。',
+          'build_effective_view 按主文件、补遗版本升序、清单/图纸等独立来源的固定顺序合并条款；同版本异值进入冲突，不静默择一。',
+          'build_project_fact_ledger 合并跨文档事实，累积 FactSource 溯源，并按 EffectiveView 过滤被补遗 superseded 的旧 basic.* 值。',
+          'resolve_conflicts 与 ConflictResolution 提供置信度级差裁决、同级冲突回落人工占位等规则；固定 SHA 中仅见库定义和 tests/test_conflict_resolution.py 离线测试引用。',
+        ],
+      },
+      {
+        tone: 'unwired',
+        title: '未接线或无界面：不能表述为完整多文档写作工作台',
+        items: [
+          '主写作链 src/pipeline.py 仍以 ChromaRetriever(collection_name(tender.doc_type), doc_id=doc_id) 检索；项目级 doc_ids 检索尚未接入写作生成、章节重写或补写的检索器。',
+          'T-100 的项目级检索主要落在 ChromaRetriever 能力与 src/cli/inspect.py 的 inspect --project-id 只读诊断入口。',
+          '/api/projects 是后端/API 能力；固定 SHA 的 frontend/src 中未检出 /api/projects 或项目管理页面调用，main 没有对应的项目管理/多文档工作台 UI。',
+          'resolve_conflicts 未发现生产写作链 import 或调用；当前生产链保留事实冲突标记和人工处理，不能写成已自动裁决并注入正文。',
+        ],
+      },
+      {
+        tone: 'unmerged',
+        title: '未合并：T-110 Golden bundle 不是 main CI 门禁',
+        items: [
+          'T-110 分支 53b3a802e84238b8987cf4d0434b79a399a96b92 中的 eval/datasets/golden/04_multidoc_engineering 尚未合并到固定基线 6475ec008f177ad1b8e9ae67ffdf1881760e0d0c；main 入库 Golden 仍以 01–03 单文档样本为主。',
+          '因此多文档逻辑在 main 由 Fake Retriever、临时 SQLite、离线单元/集成测试覆盖；不能把 04_multidoc_engineering bundle 写成 main 已运行的 CI Golden 门禁。',
+        ],
+      },
+    ],
+    anchors: [
+      'api/routes.py',
+      'src/db/models.py',
+      'migrations/versions/0002_projects.py',
+      'src/vectorstore/retrieval.py',
+      'src/extraction/multidoc.py',
+      'src/bid_writer/project_facts.py',
+      'src/bid_writer/facts.py',
+      'src/bid_writer/conflict_resolution.py',
+    ],
+    boundary:
+      '事实台账已跨文档接线，但语义检索仍按当前单文档 doc_id；项目管理 UI、冲突消解生产消费和 T-110 多文档 Golden 门禁均未在固定 main SHA 交付。',
+  },
+  {
+    id: 'workflow',
+    index: '05',
     track: 'ai',
     title: '多角色编写工作流与章节并发',
     problem: '章节之间相互独立但每章都要走检索、写作、评审、修订，串行太慢且难以控制质量。',
     approach:
       'Planner 先产出章节计划并映射评分因素；run_write_pipeline 先为各章检索，再用 ThreadPoolExecutor 扇出 run_section_workflow，主线程 as_completed 汇总进度。单章内低分才修订、次数有上限，只有评审分不下降的修订稿才保留。',
-    anchors: ['src/bid_writer/graph.py', 'workflow.py', 'prompts.py', 'schema.py'],
+    anchors: [
+    'src/bid_writer/graph.py',
+    'src/bid_writer/workflow.py',
+    'src/bid_writer/prompts.py',
+    'src/bid_writer/schema.py',
+  ],
     snippet: {
       file: 'src/bid_writer/graph.py',
       code: `# graph.py：检索在扇出前完成；章节写评修闭环在 workflow.py
@@ -369,13 +469,19 @@ drafts.sort(key=lambda d: d.plan.order)`,
   },
   {
     id: 'trust',
-    index: '05',
+    index: '06',
     track: 'ai',
     title: '可信度工程：三层覆盖 + 确定性规则（皇冠）',
     problem: '模型自评不可尽信，引用可能越界、可能写禁止的报价、关键事实口径可能漂移。',
     approach:
       '把「安排了 / 写到了 / 有证据」拆成计划、正文、证据三层覆盖，确定性可复算；5 类规则码零模型调用，与 Reviewer 语义评分分通道写入 report。写作前从抽取结果确定性构建全局事实表，正文口径冲突标 FACT_MISMATCH；资料缺失只生成【待填写】占位，外发资料收敛到 7 个白名单字段。',
-    anchors: ['src/bid_writer/coverage.py', 'rules.py', 'facts.py', 'profile_schema.py', 'src/db/profile_sanitize.py'],
+    anchors: [
+    'src/bid_writer/coverage.py',
+    'src/bid_writer/rules.py',
+    'src/bid_writer/facts.py',
+    'src/bid_writer/profile_schema.py',
+    'src/db/profile_sanitize.py',
+  ],
     snippet: {
       file: 'src/bid_writer/rules.py',
       code: `if markers and not retrieved:
@@ -390,35 +496,52 @@ drafts.sort(key=lambda d: d.plan.order)`,
   },
   {
     id: 'async',
-    index: '06',
+    index: '07',
     track: 'fullstack',
     title: '异步任务、API 契约与可观测性',
     problem: '解析、嵌入、多章编写都是长任务，请求内执行会占连接、无法报进度，也难统一取消重试。',
     approach:
       'FastAPI 只做校验与分发，提交即 202 + job_id，统一轮询 GET /api/jobs/{id}；Celery/Redis 与 local 线程池两套后端复用同一套 run_*_task。job_id 经 ContextVar 贯穿流水线，写结构化 JSONL（start/stage_start/stage_done/end），提供 trace 与 metrics。',
-    anchors: ['api/routes.py', 'api/dispatch.py', 'src/tasks.py', 'src/observability.py', 'docs/api-contract.md'],
+    anchors: [
+    'api/routes.py',
+    'api/dispatch.py',
+    'src/tasks.py',
+    'src/observability.py',
+    'docs/api-contract.md',
+  ],
     boundary: '取消只是不再接收结果，不保证中断已发出的模型调用；local 后端任务态重启即丢，不能与 Celery 持久性混为一谈。',
   },
   {
     id: 'frontend',
-    index: '07',
+    index: '08',
     track: 'fullstack',
     title: 'React / Electron 工作台与多任务状态',
     problem: '长任务运行时用户要能切页、排队多个任务、回来还能看到进度，不能因组件卸载丢状态。',
     approach:
       '任务集合提升到 App 统一持有，单一 poller 1.5s 轮询并以在途锁防重入，终态停轮询但保留快照，页面只保存通道选择。Electron 保持 contextIsolation、禁用 nodeIntegration，IPC 仅放行 upload/ 内路径，下载走可信 Origin 白名单。',
-    anchors: ['frontend/src/App.tsx', 'lib/task_state.ts', 'pages/*', 'electron/main.cjs', 'electron/trust.cjs'],
+    anchors: [
+    'frontend/src/App.tsx',
+    'frontend/src/lib/task_state.ts',
+    { label: 'frontend/src/pages/*（目录通配，非文件深链）' },
+    'frontend/electron/main.cjs',
+    'frontend/electron/trust.cjs',
+  ],
     boundary: 'jsdom 测不了真实像素与滚动落点，这部分以手动验证为准；共享 API_TOKEN 只挡低成本滥用，不是完整鉴权。',
   },
   {
     id: 'sections',
-    index: '08',
+    index: '09',
     track: 'both',
     title: '章节产物一致性与返工',
     problem: '编辑、重写、锁定、补写都改章节，若各处各自落盘，bid.md / Word / 报告会互相矛盾。',
     approach:
       'sections/ 与 index.json 作为唯一事实源，任何改动后统一重建 bid.md、bid.docx、report.json、outline.json；锁定章节在批量重写时跳过，旧产物首次访问按 bid.md + outline 反推补齐。',
-    anchors: ['src/bid_writer/sections.py', 'supplement.py', 'docx_export.py', 'assembly.py'],
+    anchors: [
+    'src/bid_writer/sections.py',
+    'src/bid_writer/supplement.py',
+    'src/bid_writer/docx_export.py',
+    'src/bid_writer/assembly.py',
+  ],
     boundary: '章节编辑是纯文本替换，暂无富文本与版本回滚；每次保存覆盖 sections/ 内正文。',
   },
 ]
@@ -503,40 +626,44 @@ export const warStories: WarStory[] = [
 
 export const qualityPillars = [
   {
-    title: '离线 Golden Data 评测',
-    body: '合成中文招标样本（工程/货物/服务三类）+ 脚本化假模型夹具 + 人工核定期望产物，零网络零费用。抽取链算字段级 P/R/F1 与未溯源字段率；编写链 A/B 两臂冻结基线，对比单轮直写与评审修订闭环。',
+    title: '离线 Golden Data 与真实模式分层',
+    body: '离线 Golden Data 使用合成中文招标样本、Fake Caller/脚本夹具和人工期望产物，零网络零费用；抽取链计算字段级 P/R/F1 与未溯源字段率，写作链用 A/B 两臂冻结基线比较单轮直写与评审修订闭环。T-054 真实 caller 与 T-058 真实检索由 --real / --real-retrieval 显式开启，属于手动、非门禁冒烟：不进 CI、不做逐字段通过判定、不回写 golden。T-060 后的真实脱敏样本、冻结报告与 SHA-256 证据包保留在本地且整体 gitignore、不入库；单次真实模型 run 只作为信息性结果，不包装成稳定准确率。',
   },
   {
     title: '分层自动化测试',
-    body: '46 个后端测试文件（main 中 tests/test_*.py 的文件数；本次网站更新未运行 pytest，也不宣称通过数）覆盖书签树、分片、schema 容错、幂等入库、规则检查、章节返工与端到端链路；前端 Vitest + Testing Library 做纯函数与组件测试，jsdom 缺失 API 统一 mock 并登记。',
+    body: '46 个后端测试文件（main 中 tests/test_*.py 的文件数；本次网站更新未运行 pytest，也不宣称通过数）覆盖书签树、分片、schema 容错、幂等入库、规则检查、章节返工与端到端链路；源码 frontend 下 Vitest + Testing Library 覆盖纯函数与组件，jsdom 缺失 API 统一 mock 并登记。',
   },
   {
     title: '任务溯源与 CI',
-    body: '关键任务通过 docs/specs、PR 与 Git 历史保留需求、评审与「红灯测试 → 实现」轨迹；未统一盘点任务清单总数，不声称具体任务卡数量。CI 跑 ruff、pytest、两个评测 runner；前端先执行 npm test（Vitest + Testing Library），再执行 npm run build（tsc --noEmit + Vite）。',
+    body: '关键任务通过 docs/specs、PR 与 Git 历史保留需求、评审与「红灯测试 → 实现」轨迹；未统一盘点任务清单总数，不声称具体任务卡数量。源码 CI 的 backend job 运行 ruff、pytest 和两个离线评测 runner，frontend job 运行 npm test（Vitest + Testing Library）与 npm run build（tsc --noEmit + Vite）。作品集仓库自身的 GitHub Pages workflow 运行 npm run build 后部署，不把作品集站误称为已配置 Vitest 门禁。',
   },
   {
     title: '持久化迁移已进入 main',
-    body: 'migrations/versions/0001_baseline.py 建立 Alembic baseline，覆盖 bidder_profile 与 task_history；0002_projects.py 以纯加法迁移建立 project 与 project_document。迁移基线不再列为未来项；本次只核对 main 文件，不执行数据库迁移。',
+    body: 'migrations/versions/0001_baseline.py 建立 Alembic baseline，覆盖 bidder_profile 与 task_history；0002_projects.py 以纯加法迁移建立 project 与 project_document。迁移基线不再列为未来项；本次只核对固定 SHA 文件，不执行数据库迁移，真实部署库仍需先 alembic upgrade head。',
   },
   {
     title: '克制的指标声明',
-    body: '未设覆盖率门禁就不安装覆盖率工具、不宣称覆盖率数字；真实模型效果评测不混入离线单元测试。能复算的才写，不能复算的不编。',
+    body: '未设覆盖率门禁就不安装覆盖率工具、不宣称覆盖率数字；真实模型效果评测不混入离线单元测试，也不把单次真实模型结果外推为稳定准确率。能复算的才写，不能复算的不编。',
   },
 ]
 
 export const limitations = [
+  '多文档事实/条款聚合已部分落地：项目归属、生效视图和项目级事实台账已进入 main，但主写作链检索仍传单个 doc_id，项目级 doc_ids 检索尚未接入写作生成与返工。',
+  '/api/projects 项目与文档归属 API 已有，但固定基线没有项目管理/多文档工作台前端，归属维护和多文档审阅仍主要依赖 API、CLI 或数据库。',
+  'resolve_conflicts 冲突消解规则库与离线测试已交付，但固定 SHA 未发现生产写作链调用方；异值冲突仍以 FactConflict 和报告/占位提示暴露，未自动注入正文。',
+  '单一共享 API_TOKEN，无登录、多用户、多租户与数据库行级隔离；W-3 的认证、pgvector/RLS 仍是后续方向。',
+  '章节编辑为纯文本替换，无富文本、版本 diff 与回滚；保存会覆盖当前 sections/ 正文并重建产物。',
   '矢量线框章节（图纸、工程量清单）本地解析几乎取不到正文，依赖 MinerU 版面能力且会标注不可用。',
   '无书签 PDF 只能按页分块，无法恢复章节层级。',
-  '单一共享 API_TOKEN，无登录、多用户与权限隔离。',
-  '章节编辑为纯文本替换，无富文本与版本回滚。',
   '重写按章并发缺失，长产物批量重写仍串行。',
 ]
 
 export const roadmap = [
-  '正式认证、多租户与项目级隔离',
-  '提升正文/证据覆盖精度并保留人工确认',
-  '章节版本、差异对比与回滚',
-  '扩充真实版式评测样本',
+  '打通项目级 doc_ids 检索到首次生成、重写与补写检索器，使多文档召回与已接线的项目级事实台账匹配。',
+  '推进 W-3：正式认证、多租户隔离，并评估 pgvector 与数据库行级安全（RLS）。',
+  '建设项目管理/多文档工作台 UI，覆盖项目创建、文档归属、角色/版本维护和跨文档审阅。',
+  '补齐章节版本、差异对比与一键回滚，降低纯文本覆盖编辑的误操作成本。',
+  '推进多文档 Golden 评测合并入库，并扩充真实版式、图纸/清单和补遗样本。',
 ]
 
 export interface CodeMapEntry {
@@ -552,7 +679,15 @@ export const codeMap: CodeMapEntry[] = [
   { capability: '单章写评修闭环', symbol: 'run_section_workflow', path: 'src/bid_writer/workflow.py' },
   { capability: '确定性规则', symbol: 'check_section_rules / check_fact_consistency', path: 'src/bid_writer/rules.py' },
   { capability: '三层覆盖', symbol: 'compute_evaluation_coverage', path: 'src/bid_writer/coverage.py' },
-  { capability: '事实表', symbol: 'build_fact_ledger / FactLedger', path: 'src/bid_writer/facts.py' },
+  { capability: '单文档事实表', symbol: 'build_fact_ledger / FactLedger', path: 'src/bid_writer/facts.py' },
+  { capability: '项目与文档归属 API', symbol: '/api/projects · attach/detach project documents', path: 'api/routes.py' },
+  { capability: '项目实体', symbol: 'Project / ProjectDocument', path: 'src/db/models.py' },
+  { capability: '项目表迁移', symbol: '0002_projects · down_revision=0001_baseline', path: 'migrations/versions/0002_projects.py' },
+  { capability: '项目级检索', symbol: 'ChromaRetriever(doc_ids=...) · scoped_doc_ids', path: 'src/vectorstore/retrieval.py' },
+  { capability: '补遗生效视图', symbol: 'build_effective_view / clauses_from_tender_document', path: 'src/extraction/multidoc.py' },
+  { capability: '项目级事实台账接线', symbol: 'resolve_project_fact_ledger / ProjectLedgerResult', path: 'src/bid_writer/project_facts.py' },
+  { capability: '跨文档事实表', symbol: 'build_project_fact_ledger / SourcedTender / FactSource', path: 'src/bid_writer/facts.py' },
+  { capability: '冲突消解规则库', symbol: 'resolve_conflicts / ConflictResolution', path: 'src/bid_writer/conflict_resolution.py' },
   { capability: '幂等入库', symbol: 'ingest_document / delete_document_vectors', path: 'src/vectorstore/ingest.py' },
   { capability: '结构化日志', symbol: 'JobTrace / job_scope / metrics', path: 'src/observability.py' },
   { capability: '前端任务态', symbol: 'decidePollOutcome / registerTrackedJob', path: 'frontend/src/lib/task_state.ts' },
@@ -582,7 +717,7 @@ export const funnelLayers = [
 export const ruleCodes = [
   { code: 'CITE_EMPTY', meaning: '无检索结果却出现引用标记' },
   { code: 'CITE_OUT_OF_RANGE', meaning: '引用编号超出本轮提供的片段范围' },
-  { code: 'CITE_DOC_MISMATCH', meaning: '检索片段不属于当前招标文档' },
+  { code: 'CITE_DOC_MISMATCH', meaning: '按当前单文档 expected_doc_id 检查检索片段 metadata.doc_id；固定基线尚未按整个项目的 doc_ids 白名单校验写作引用' },
   { code: 'QUOTE_FORBIDDEN', meaning: '正文出现被禁止的具体报价/让利/单价' },
   { code: 'FACT_MISMATCH', meaning: '与全局事实表口径冲突' },
 ]

@@ -14,6 +14,8 @@ import {
   roadmap,
   codeMap,
   assets,
+  sourceRepo,
+  sourceRef,
   type Track,
   type Shot,
 } from '../data/content'
@@ -46,10 +48,17 @@ const toc = [
 
 type PathFilter = 'all' | Track
 const pathButtons: { key: PathFilter; label: string }[] = [
-  { key: 'all', label: '全部 8 个模块' },
+  { key: 'all', label: '全部 9 个模块' },
   { key: 'ai', label: 'AI / LLM 阅读路径' },
   { key: 'fullstack', label: '全栈阅读路径' },
 ]
+
+const statusToneClass: Record<string, string> = {
+  main: 'text-teal',
+  library: 'text-seal',
+  unwired: 'text-amber',
+  unmerged: 'text-faint',
+}
 
 function matchTrack(track: Track, filter: PathFilter) {
   if (filter === 'all') return true
@@ -218,7 +227,7 @@ export default function Project() {
 
             <h3 className="mb-3 mt-12 text-sm font-medium text-paper">四类存储职责严格分离，不能互相替代</h3>
             <div className="dossier overflow-hidden">
-              <table className="w-full text-left text-sm">
+              <table className="w-full table-auto text-left text-sm">
                 <tbody>
                   {stores.map((s) => (
                     <tr key={s.name} className="border-b border-line-soft last:border-0">
@@ -236,7 +245,7 @@ export default function Project() {
           <Section id="tech">
             <SectionHeading
               index="05"
-              title="核心技术深度（八个模块）"
+              title="核心技术深度（九个模块）"
               note="每个模块按「问题 → 方案 → 代码锚点 → 边界」组织；可按目标岗位切换阅读路径。"
             />
             <div className="mb-8 flex flex-wrap gap-2">
@@ -279,13 +288,44 @@ export default function Project() {
                       <dd className="mt-1 text-mute">{m.approach}</dd>
                     </div>
                   </dl>
+                  {m.statusLayers && (
+                    <div className="mt-4 space-y-2.5">
+                      {m.statusLayers.map((layer) => (
+                        <section
+                          key={layer.title}
+                          className="rounded border border-line bg-panel/40 p-3.5"
+                        >
+                          <h4 className={`text-xs font-medium ${statusToneClass[layer.tone] ?? 'text-mute'}`}>
+                            {layer.title}
+                          </h4>
+                          <ul className="mt-2 space-y-1.5">
+                            {layer.items.map((item) => (
+                              <li
+                                key={item}
+                                className="flex gap-2 text-[12.5px] leading-relaxed text-mute"
+                              >
+                                <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-current" />
+                                <span className="min-w-0">{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </section>
+                      ))}
+                    </div>
+                  )}
                   {m.snippet && <CodeBlock file={m.snippet.file} code={m.snippet.code} />}
                   <div className="mt-4">
                     <span className="text-xs text-faint">代码锚点：</span>
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {m.anchors.map((a) => (
-                        <PathChip key={a}>{a}</PathChip>
-                      ))}
+                      {m.anchors.map((anchor) => {
+                        const a =
+                          typeof anchor === 'string' ? { label: anchor, path: anchor } : anchor
+                        return (
+                          <PathChip key={`${a.label}-${a.path ?? 'plain'}`} path={a.path}>
+                            {a.label}
+                          </PathChip>
+                        )
+                      })}
                     </div>
                   </div>
                   <p className="mt-4 rounded border-l-2 border-amber/70 pl-3 text-[12.5px] leading-relaxed text-mute">
@@ -383,24 +423,35 @@ export default function Project() {
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-line text-faint">
-                    <th className="px-4 py-3 font-normal">能力</th>
-                    <th className="px-4 py-3 font-normal">关键符号</th>
-                    <th className="px-4 py-3 font-normal">文件</th>
+                    <th className="px-4 py-3 align-top font-normal">能力</th>
+                    <th className="px-4 py-3 align-top font-normal">关键符号</th>
+                    <th className="px-4 py-3 align-top font-normal">文件</th>
                   </tr>
                 </thead>
                 <tbody>
                   {codeMap.map((c) => (
-                    <tr key={c.path} className="border-b border-line-soft last:border-0">
-                      <td className="whitespace-nowrap px-4 py-3 text-paper">{c.capability}</td>
-                      <td className="codeface whitespace-nowrap px-4 py-3 text-[12px] text-mute">{c.symbol}</td>
-                      <td className="codeface whitespace-nowrap px-4 py-3 text-[12px] text-teal">{c.path}</td>
+                    <tr key={`${c.capability}-${c.path}`} className="border-b border-line-soft last:border-0">
+                      <td className="px-4 py-3 align-top text-paper">{c.capability}</td>
+                      <td className="codeface break-words px-4 py-3 align-top text-[12px] leading-relaxed text-mute [overflow-wrap:anywhere]">{c.symbol}</td>
+                      <td className="px-4 py-3 align-top text-[12px]">
+                        <PathChip path={c.path}>{c.path}</PathChip>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <p className="mt-4 text-xs text-faint">
-              仓库地址见页脚 GitHub 链接；上线后可把这里的文件名替换为指向对应行的 GitHub 深链。
+            <p className="mt-4 text-xs leading-relaxed text-faint">
+              文件级链接均指向源码固定基线
+              <a
+                className="codeface mx-1 text-teal underline-offset-2 hover:underline"
+                href={`${sourceRepo}/tree/${sourceRef}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                {sourceRef.slice(0, 12)}
+              </a>
+              ；第一阶段不拼接 #Lxx-Lyy 行号，避免代码演进后行号漂移。
             </p>
           </Section>
         </div>
