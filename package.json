@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "个人求职作品集网站（旗舰项目：招标文件多角色 LLM 工作流系统）",
+  "description": "个人求职作品集网站（旗舰项目：标书智能编写系统 / 多角色 LLM 工作流）",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

@@ -94,7 +94,7 @@ export default function Project() {
             旗舰项目 · 源于科大讯飞标书编写业务经历的个人独立重构 · 合成演示数据
           </p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-paper sm:text-4xl">
-            招标文件多角色 LLM 工作流系统
+            {hero.projectName}
           </h1>
           <p className="manifesto mt-5 max-w-2xl text-lg leading-relaxed text-paper/90">
             把解析、RAG、固定角色工作流、异步任务和可审计质量报告，做成可运行、可测试的闭环。

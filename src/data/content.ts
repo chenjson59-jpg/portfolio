@@ -17,7 +17,7 @@ export const profile = {
 // 首页 -----------------------------------------------------------------------
 
 export const hero = {
-  projectName: '招标文件智能编写系统',
+  projectName: '标书智能编写系统',
   subtitle: '多角色 LLM 工作流 · 可审计的 RAG · 完整工程闭环',
   manifesto:
     '我不假设模型可靠，而是让不可验证的内容显式暴露——让 LLM 负责语义生成，让确定性工程负责约束与审计。',
@@ -105,13 +105,15 @@ export interface HonestNumber {
 }
 
 // 只放可复算的数字；不放虚构 QPS / 用户数 / 准确率
+// 数字口径来自源码仓库 main 分支，核对基线 SHA：6475ec008f177ad1b8e9ae67ffdf1881760e0d0c。
+// 行数按文件物理行统计；Python 非空行（含注释）为 10,313，前端 CSS 单独统计，不混入 TS/TSX。
 export const honestNumbers: HonestNumber[] = [
-  { value: '≈1.02 万', label: '行 Python（src + api）', note: 'wc -l 可复算' },
-  { value: '≈4900', label: '行 TypeScript / TSX', note: '前端工作台' },
-  { value: '126', label: '次 Git 提交', note: '约一个月迭代周期' },
-  { value: '36', label: '个后端测试文件', note: '含端到端离线用例' },
-  { value: '24', label: '张 TDD 任务卡', note: 'docs/specs 可查' },
-  { value: '≈30', label: '个 REST 接口', note: '统一任务视图与状态码' },
+  { value: '12,258', label: '行 Python（src + api）', note: '源码 main @6475ec00；物理行口径，非空行 10,313' },
+  { value: '4,896', label: '行 TypeScript / TSX', note: '物理行；非空 4,556；仅 frontend/src，CSS 3 行另计' },
+  { value: '189', label: '次 main 提交', note: '2026-10-20 至 2026-12-09；git rev-list --count main' },
+  { value: '46', label: '个后端测试文件', note: 'main 中 tests/test_*.py；本次未运行 pytest，不写通过数' },
+  { value: '35', label: '份 docs/specs Markdown', note: '关键任务可沿 specs、PR 与 Git 历史追溯；不声称任务卡总数' },
+  { value: '29', label: '个路由装饰器', note: '源码 main @6475ec00；统计 api/routes.py 的 HTTP 路由装饰器' },
 ]
 
 // 旗舰项目深度页 -------------------------------------------------------------
@@ -160,7 +162,7 @@ export const stores: Store[] = [
   { name: '文件系统', role: '正文与报告的主存储（upload/、bids/）', notFor: '不承担相似度检索' },
   { name: 'Chroma', role: '只做向量相似度检索，章节/页码/doc_id 元数据', notFor: '不替代正文存储' },
   { name: 'Redis', role: 'Celery broker / result backend 与任务标记', notFor: '不是永久历史，结果 24h 过期' },
-  { name: '数据库', role: '可查询的任务历史与投标人资料', notFor: '不可用时主流程可降级继续' },
+  { name: '数据库', role: '任务历史、投标人资料、项目与项目文档元数据；Alembic 0001 baseline + 0002 projects', notFor: '不可用时主流程可降级继续' },
 ]
 
 // 分层架构图（术语对齐 docs/architecture.md「系统分层总览」）
@@ -338,20 +340,28 @@ if stale:
     title: '多角色编写工作流与章节并发',
     problem: '章节之间相互独立但每章都要走检索、写作、评审、修订，串行太慢且难以控制质量。',
     approach:
-      'Planner 先产出章节计划并映射评分因素；run_write_pipeline 先为各章检索，再用 ThreadPoolExecutor 扇出 section_agent，主线程 as_completed 汇总进度。单章内低分才修订、次数有上限，只有评审分不下降的修订稿才保留。',
-    anchors: ['src/bid_writer/graph.py', 'agents.py', 'prompts.py', 'schema.py'],
+      'Planner 先产出章节计划并映射评分因素；run_write_pipeline 先为各章检索，再用 ThreadPoolExecutor 扇出 run_section_workflow，主线程 as_completed 汇总进度。单章内低分才修订、次数有上限，只有评审分不下降的修订稿才保留。',
+    anchors: ['src/bid_writer/graph.py', 'workflow.py', 'prompts.py', 'schema.py'],
     snippet: {
       file: 'src/bid_writer/graph.py',
-      code: `with ThreadPoolExecutor(max_workers=workers) as pool:
+      code: `# graph.py：检索在扇出前完成；章节写评修闭环在 workflow.py
+from src.bid_writer.workflow import run_section_workflow
+
+with ThreadPoolExecutor(max_workers=workers) as pool:
     futures = {
-        pool.submit(section_agent, plan, tender, profile,
-                    retrieved[plan.id], min_score=options.min_score,
-                    max_revisions=options.max_revisions, caller=caller,
-                    schema=schema, ledger=ledger): plan
+        pool.submit(
+            run_section_workflow, plan, tender, profile,
+            retrieved[plan.id],
+            min_score=options.min_score,
+            max_revisions=options.max_revisions,
+            caller=caller,
+            schema=schema,
+            ledger=ledger,
+        ): plan
         for plan in plans
     }
     for future in as_completed(futures):
-        draft = future.result()        # 写→评→有限修订的单章闭环
+        draft = future.result()  # 写作 → 评审 → 有限修订
         drafts.append(draft)
 drafts.sort(key=lambda d: d.plan.order)`,
     },
@@ -498,11 +508,15 @@ export const qualityPillars = [
   },
   {
     title: '分层自动化测试',
-    body: '36 个后端测试文件覆盖书签树、分片、schema 容错、幂等入库、规则检查、章节返工与端到端链路；前端 Vitest + Testing Library 做纯函数与组件测试，jsdom 缺失 API 统一 mock 并登记。',
+    body: '46 个后端测试文件（main 中 tests/test_*.py 的文件数；本次网站更新未运行 pytest，也不宣称通过数）覆盖书签树、分片、schema 容错、幂等入库、规则检查、章节返工与端到端链路；前端 Vitest + Testing Library 做纯函数与组件测试，jsdom 缺失 API 统一 mock 并登记。',
   },
   {
-    title: 'TDD 任务卡与 CI',
-    body: '24 张 T-xxx 任务卡红灯先行，Git 历史保留「红灯测试 → 实现」的提交轨迹；CI 跑 ruff、pytest、两个评测 runner 与前端 tsc + build。',
+    title: '任务溯源与 CI',
+    body: '关键任务通过 docs/specs、PR 与 Git 历史保留需求、评审与「红灯测试 → 实现」轨迹；未统一盘点任务清单总数，不声称具体任务卡数量。CI 跑 ruff、pytest、两个评测 runner；前端先执行 npm test（Vitest + Testing Library），再执行 npm run build（tsc --noEmit + Vite）。',
+  },
+  {
+    title: '持久化迁移已进入 main',
+    body: 'migrations/versions/0001_baseline.py 建立 Alembic baseline，覆盖 bidder_profile 与 task_history；0002_projects.py 以纯加法迁移建立 project 与 project_document。迁移基线不再列为未来项；本次只核对 main 文件，不执行数据库迁移。',
   },
   {
     title: '克制的指标声明',
@@ -519,7 +533,6 @@ export const limitations = [
 ]
 
 export const roadmap = [
-  'Alembic 迁移基线与数据库治理',
   '正式认证、多租户与项目级隔离',
   '提升正文/证据覆盖精度并保留人工确认',
   '章节版本、差异对比与回滚',
@@ -536,7 +549,7 @@ export const codeMap: CodeMapEntry[] = [
   { capability: '流水线总装', symbol: 'run_parse / run_extract / run_ingest / run_bid_writer', path: 'src/pipeline.py' },
   { capability: '任务后端', symbol: 'CeleryBackend / LocalBackend', path: 'api/dispatch.py' },
   { capability: '章节并发', symbol: 'run_write_pipeline', path: 'src/bid_writer/graph.py' },
-  { capability: '单章写评修闭环', symbol: 'section_agent', path: 'src/bid_writer/agents.py' },
+  { capability: '单章写评修闭环', symbol: 'run_section_workflow', path: 'src/bid_writer/workflow.py' },
   { capability: '确定性规则', symbol: 'check_section_rules / check_fact_consistency', path: 'src/bid_writer/rules.py' },
   { capability: '三层覆盖', symbol: 'compute_evaluation_coverage', path: 'src/bid_writer/coverage.py' },
   { capability: '事实表', symbol: 'build_fact_ledger / FactLedger', path: 'src/bid_writer/facts.py' },
